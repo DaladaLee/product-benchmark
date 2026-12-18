@@ -1,0 +1,42 @@
+{"players": 10002, "contacts": 30000, "bets": 100000}
+{"system": "ts", "players": 10002, "ok": false, "converged_after_s": 958.0, "mismatches": {"missing_doc": 0, "extra_doc": 0, "name_tier": 0, "contacts": 9891, "bets_count": 10001, "total_wagered": 10001, "last_game": 8279, "dup_docs": 0}, "bad_ids": {"contacts": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 1
+{
+ "mongo_idle_ops_per_s": {
+  "insert": 0.0,
+  "query": 144.0,
+  "update": 17.3,
+  "delete": 0.0,
+  "getmore": 1.1,
+  "command": 100.4,
+  "tx_started": 24.8,
+  "tx_committed": 24.7,
+  "bytes_in": 281129.0,
+  "bytes_out": 584811.4
+ },
+ "docker": [
+  {
+   "bench-browser-gateway-1": {
+    "cpu": 0.0,
+    "mem_mib": 1.7
+   },
+   "bench-server-1": {
+    "cpu": 29.65,
+    "mem_mib": 1677.3
+   },
+   "bench-postgres-1": {
+    "cpu": 0.0,
+    "mem_mib": 52.4
+   },
+   "bench-mysql-1": {
+    "cpu": 0.3,
+    "mem_mib": 456.6
+   },
+   "bench-mongo-1": {
+    "cpu": 24.6,
+    "mem_mib": 5921.8
+   },
+   "mongo": {
+    "cpu": 3.24,
+    "mem_mib": 408.5
+   }
+  },

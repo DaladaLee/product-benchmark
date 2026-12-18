@@ -1,0 +1,66 @@
+{
+ "system": "flink",
+ "players": 10002,
+ "ok": false,
+ "converged_after_s": 1.3,
+ "mismatches": {
+  "missing_doc": 19,
+  "extra_doc": 0,
+  "name_tier": 0,
+  "contacts": 1,
+  "bets_count": 1,
+  "total_wagered": 1,
+  "last_game": 0,
+  "dup_docs": 0
+ },
+ "samples": [
+  {
+   "id": 257,
+   "field": "contacts",
+   "want": {
+    "contacts": []
+   },
+   "got": {
+    "contacts": [
+     {
+      "id": 771,
+      "player_id": 257,
+      "kind": "phone",
+      "value": "c771@example.com"
+     }
+    ]
+   }
+  },
+  {
+   "id": 257,
+   "field": "bets_count",
+   "want": {
+    "bets": 25
+   },
+   "got": {
+    "bets": 21
+   }
+  },
+  {
+   "id": 257,
+   "field": "total_wagered",
+   "want": {
+    "total_wagered": 7085
+   },
+   "got": {
+    "total_wagered": 5638
+   }
+  }
+ ],
+ "bad_ids": {
+  "contacts": [
+   257
+  ],
+  "bets_count": [
+   257
+  ],
+  "total_wagered": [
+   257
+  ]
+ }
+}

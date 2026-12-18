@@ -1,0 +1,322 @@
+{
+ "system": "ts",
+ "players": 10002,
+ "ok": false,
+ "converged_after_s": 0.7,
+ "mismatches": {
+  "missing_doc": 0,
+  "extra_doc": 0,
+  "name_tier": 0,
+  "contacts": 41,
+  "bets_count": 54,
+  "total_wagered": 54,
+  "last_game": 1,
+  "dup_docs": 0
+ },
+ "samples": [
+  {
+   "id": 3,
+   "field": "contacts",
+   "want": {
+    "contacts": [
+     {
+      "id": 8,
+      "player_id": 3,
+      "kind": "phone",
+      "value": "c8@example.com"
+     },
+     {
+      "id": 9,
+      "player_id": 3,
+      "kind": "phone",
+      "value": "c9@example.com"
+     }
+    ]
+   },
+   "got": {
+    "contacts": [
+     {
+      "id": 7,
+      "player_id": 3,
+      "kind": "phone",
+      "value": "c7@example.com"
+     },
+     {
+      "id": 8,
+      "player_id": 3,
+      "kind": "phone",
+      "value": "c8@example.com"
+     },
+     {
+      "id": 9,
+      "player_id": 3,
+      "kind": "phone",
+      "value": "c9@example.com"
+     }
+    ]
+   }
+  },
+  {
+   "id": 6,
+   "field": "bets_count",
+   "want": {
+    "bets": 14
+   },
+   "got": {
+    "bets": 15
+   }
+  },
+  {
+   "id": 6,
+   "field": "total_wagered",
+   "want": {
+    "total_wagered": 2899
+   },
+   "got": {
+    "total_wagered": 3074
+   }
+  },
+  {
+   "id": 8,
+   "field": "bets_count",
+   "want": {
+    "bets": 12
+   },
+   "got": {
+    "bets": 13
+   }
+  },
+  {
+   "id": 8,
+   "field": "total_wagered",
+   "want": {
+    "total_wagered": 3073
+   },
+   "got": {
+    "total_wagered": 3152
+   }
+  },
+  {
+   "id": 51,
+   "field": "bets_count",
+   "want": {
+    "bets": 7
+   },
+   "got": {
+    "bets": 8
+   }
+  },
+  {
+   "id": 51,
+   "field": "total_wagered",
+   "want": {
+    "total_wagered": 1383
+   },
+   "got": {
+    "total_wagered": 1721
+   }
+  },
+  {
+   "id": 177,
+   "field": "contacts",
+   "want": {
+    "contacts": [
+     {
+      "id": 529,
+      "player_id": 177,
+      "kind": "phone",
+      "value": "c529@example.com"
+     },
+     {
+      "id": 531,
+      "player_id": 177,
+      "kind": "phone",
+      "value": "c531@example.com"
+     }
+    ]
+   },
+   "got": {
+    "contacts": [
+     {
+      "id": 529,
+      "player_id": 177,
+      "kind": "phone",
+      "value": "c529@example.com"
+     },
+     {
+      "id": 530,
+      "player_id": 177,
+      "kind": "email",
+      "value": "c530@example.com"
+     },
+     {
+      "id": 531,
+      "player_id": 177,
+      "kind": "phone",
+      "value": "c531@example.com"
+     }
+    ]
+   }
+  }
+ ],
+ "bad_ids": {
+  "contacts": [
+   3,
+   177,
+   311,
+   461,
+   1156,
+   1309,
+   1441,
+   1570,
+   1607,
+   2102,
+   2710,
+   3066,
+   3370,
+   3427,
+   3884,
+   3948,
+   3976,
+   4046,
+   4335,
+   4389,
+   4431,
+   4822,
+   4914,
+   4987,
+   5107,
+   5256,
+   6022,
+   6402,
+   6723,
+   7197,
+   7476,
+   7500,
+   7882,
+   8065,
+   9242,
+   9348,
+   9511,
+   9540,
+   9553,
+   9866,
+   9946
+  ],
+  "bets_count": [
+   6,
+   8,
+   51,
+   282,
+   332,
+   350,
+   530,
+   1021,
+   1114,
+   1374,
+   1383,
+   1771,
+   2107,
+   2315,
+   2493,
+   2622,
+   2920,
+   3551,
+   3574,
+   3674,
+   3962,
+   3977,
+   3994,
+   4168,
+   4363,
+   4447,
+   4491,
+   4484,
+   4822,
+   4995,
+   5222,
+   5314,
+   5668,
+   5698,
+   5765,
+   6923,
+   6965,
+   6990,
+   7287,
+   7432,
+   7790,
+   7815,
+   8016,
+   8017,
+   8155,
+   8313,
+   8625,
+   8690,
+   8700,
+   8790,
+   9173,
+   9835,
+   9964,
+   9982
+  ],
+  "total_wagered": [
+   6,
+   8,
+   51,
+   282,
+   332,
+   350,
+   530,
+   1021,
+   1114,
+   1374,
+   1383,
+   1771,
+   2107,
+   2315,
+   2493,
+   2622,
+   2920,
+   3551,
+   3574,
+   3674,
+   3962,
+   3977,
+   3994,
+   4168,
+   4363,
+   4447,
+   4491,
+   4484,
+   4822,
+   4995,
+   5222,
+   5314,
+   5668,
+   5698,
+   5765,
+   6923,
+   6965,
+   6990,
+   7287,
+   7432,
+   7790,
+   7815,
+   8016,
+   8017,
+   8155,
+   8313,
+   8625,
+   8690,
+   8700,
+   8790,
+   9173,
+   9835,
+   9964,
+   9982
+  ],
+  "last_game": [
+   3994
+  ]
+ }
+}

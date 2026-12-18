@@ -1,0 +1,67 @@
+{
+ "system": "flink",
+ "events": 169403,
+ "generate_s": 30.0,
+ "generate_rate": 5644.6,
+ "drained": true,
+ "drain_end_s": 75.9,
+ "lag_after_generation_s": {
+  "name": 45.9,
+  "bet": 31.8
+ },
+ "processed_rate": 2230.7,
+ "mongo_ops_per_s": {
+  "insert": 0.0,
+  "query": 10.0,
+  "update": 1784.9,
+  "delete": 133.7,
+  "getmore": 195.7,
+  "command": 3.7,
+  "tx_started": 0.0,
+  "tx_committed": 0.0,
+  "bytes_in": 1909599.7,
+  "bytes_out": 3319343.3
+ },
+ "containers": {
+  "bench-connect-1": {
+   "cpu_p50": 4.53,
+   "cpu_max": 56.61,
+   "mem_max_mib": 993.6
+  },
+  "bench-taskmanager-1": {
+   "cpu_p50": 58.46,
+   "cpu_max": 243.82,
+   "mem_max_mib": 1134.6
+  },
+  "bench-kafka-1": {
+   "cpu_p50": 1.31,
+   "cpu_max": 10.41,
+   "mem_max_mib": 968.5
+  },
+  "bench-jobmanager-1": {
+   "cpu_p50": 0.81,
+   "cpu_max": 3.92,
+   "mem_max_mib": 545.8
+  },
+  "bench-postgres-1": {
+   "cpu_p50": 6.2,
+   "cpu_max": 83.07,
+   "mem_max_mib": 68.1
+  },
+  "bench-mysql-1": {
+   "cpu_p50": 4.97,
+   "cpu_max": 61.33,
+   "mem_max_mib": 478.0
+  },
+  "bench-mongo-1": {
+   "cpu_p50": 96.81,
+   "cpu_max": 180.78,
+   "mem_max_mib": 747.5
+  },
+  "mongo": {
+   "cpu_p50": 3.53,
+   "cpu_max": 4.46,
+   "mem_max_mib": 386.3
+  }
+ }
+}

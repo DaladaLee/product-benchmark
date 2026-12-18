@@ -1,13 +1,15 @@
 #!/bin/bash
 # Tapstate only: fresh stack, initial load, then idle cost and state size in MongoDB.
 cd "$(dirname "$0")"; export COMPOSE_PROJECT_NAME=bench
+[ -n "${BENCH_MONGO_PORT:-}" ] && export BENCH_MONGO="mongodb://127.0.0.1:$BENCH_MONGO_PORT/?directConnection=true"
+PY=${PYTHON:-python3}
 . ./sys/ts.sh; R=results/ts/idle; mkdir -p $R
 docker compose -f base.yml up -d --wait >/dev/null 2>&1
-python3 bench.py seed
+$PY bench.py seed
 start_pipeline > $R/up.log 2>&1
-python3 bench.py check --system ts --wait 3600 --stable 300 --out $R/initial-load.json | cut -c1-300
+$PY bench.py check --system ts --wait 3600 --stable 300 --out $R/initial-load.json | cut -c1-300
 sleep 60
-python3 - <<'PY' > $R/idle.json
+$PY - <<'PY' > $R/idle.json
 import json, time, bench
 a = bench.mongo_counters(); s1 = bench.docker_stats(); time.sleep(60); s2 = bench.docker_stats(); b = bench.mongo_counters()
 c = bench.mongo()

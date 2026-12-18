@@ -3,7 +3,9 @@
 import glob, json, os, sys
 
 ROOT = sys.argv[1] if len(sys.argv) > 1 else "results"
-SYSTEMS = [("ts", "Tapstate 0.9.0"), ("flink", "Debezium + Kafka + Flink SQL"), ("rw", "RisingWave 3.1.2")]
+# Labels follow the run being analyzed: LABEL_TS, LABEL_FLINK, LABEL_RW override the defaults.
+SYSTEMS = [("ts", os.environ.get("LABEL_TS", "Tapstate")), ("flink", os.environ.get("LABEL_FLINK", "Debezium + Kafka + Flink SQL")),
+           ("rw", os.environ.get("LABEL_RW", "RisingWave"))]
 
 
 def load(p):

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Bring up the Tapstate 0.9.0 server on the shared stack exactly as the Show HN demo does, then apply and
+# Bring up the Tapstate server on the shared stack exactly as the Show HN demo does, then apply and
 # start player_360. Assumes the base stack is up and seeded.
 set -eu
 cd "$(dirname "$0")/.."

@@ -32,6 +32,78 @@ There are two passes:
    five EC2 instances, a 3-member MongoDB replica set, distributed MinIO, 3 Kafka brokers, and RisingWave with its
    processes split and Hummock on MinIO. The layout is in [`harness/prod/SPEC.md`](harness/prod/SPEC.md). Only short
    spikes with a small data set were run; the planned full run was cancelled.
+3. **Rerun with current releases** (2026-12-18, [results below](#rerun-with-current-releases-2026-12-18)): the
+   single-host pass again with Tapstate 0.10.2, Debezium 3.8.0, Kafka 4.4.0 and Flink 1.20.6, plus same-host runs of
+   Tapstate 0.9.0 and of the original Flink stack versions to separate the release from the host.
+
+## Rerun with current releases (2026-12-18)
+
+The single-host sequence of the first pass, unchanged (same data, load mix, probes, steps, burst and kill), with the
+current release of each system:
+
+| | 2026-12-04 | 2026-12-18 |
+|---|---|---|
+| Tapstate | 0.9.0 | **0.10.2** |
+| Debezium (Kafka Connect) | 2.7.3 | **3.8.0** |
+| Kafka | 3.9.1 | **4.4.0** |
+| Flink | 1.20.3 | **1.20.6**, the latest 1.20 release; the Kafka and MongoDB SQL connectors used here are built for 1.20 |
+| RisingWave | 3.1.2 | 3.1.2, still the latest release |
+
+Tapstate ran on one 4 vCPU / 15 GB host, Flink and RisingWave on a second host of the same type. **These hosts are
+slower than the 2026-12-04 host**: Tapstate 0.9.0 took 908 s for the initial load on its host against 745 s before,
+and the original Flink versions were no faster than the current ones on theirs. So the comparisons below are made
+between runs on the same host, not against the 2026-12-04 numbers. Same-host controls: Tapstate 0.9.0 with steps up
+to 60/s, the burst and the kill; the Flink stack at its original versions (Debezium 2.7.3, Kafka 3.9.1, Flink
+1.20.3, forced materializer) with the 1,000 and 2,000/s steps, the burst and the kill.
+
+### Tapstate 0.10.2 against 0.9.0 on the same host
+
+| | Tapstate 0.9.0 | Tapstate 0.10.2 |
+|---|---|---|
+| Initial load, 140k rows to a complete target | 908 s | 876 s |
+| Scripted correctness cases | 13 of 15 (a child moved to another parent stays under the old one) | **15 of 15** |
+| Highest change rate held | 40/s (at 60/s the bet path falls behind: p50 13 s) | **60/s** (bet p99 1.9 s; 70/s does not hold) |
+| Latency p50 / p99 at 40/s, name path | 0.94 / 1.63 s | 0.93 / 1.76 s |
+| Wrong documents after the steps (key moves in the load) | 41, 127, 222, 367 after 20, 30, 40, 60/s | **none after any step** |
+| 30 s burst (203k changes) drained at | 86 changes/s; 5,702 documents wrong afterwards | **121 changes/s; exact afterwards** |
+| kill -9 of the server at 20/s: first output after the kill | 60 s | **106 s** |
+| kill -9: probes back under 3 s | about 100 s after the kill | not within the step: the last probes, sent 120 s after the kill, took 5 to 7 s |
+| Lost or duplicated changes after the kill | none (the wrong documents are the earlier key moves) | none |
+| MongoDB operations per applied change at 30/s | 44 | 40 |
+
+Release 0.10.2 fixes the key-move defect of 0.9.0: contacts and bets that move to another player now leave the old
+player's document, so under the same load the target stayed exact through every step, the burst and the kill. It
+holds about 1.5 times the rate of 0.9.0 on the same host, and drains a burst 1.4 times as fast. It is slower to come
+back after a kill: its first output came 106 s after the server was killed (the server was up again after 16 s),
+against 60 s for 0.9.0. Each change still costs about 40 MongoDB operations at 30/s.
+
+Idle, 0.10.2 used 30 % CPU and MongoDB ran 24.7 transactions and about 260 operations per second for it
+([`ts/idle/idle.json`](results/2026-12-18/ts/idle/idle.json)); its NEST state was 131 MB logical (51 MB on disk). The
+2026-12-04 figures for 0.9.0 (36 to 45 % CPU, 13.6 transactions and 130 operations per second, 76 MB) come from the
+other host, so they bound the difference rather than measure it.
+
+### All three systems on the 2026-12-18 hosts
+
+| | Tapstate 0.10.2 | Debezium + Kafka + Flink (forced / default materializer) | RisingWave 3.1.2 |
+|---|---|---|---|
+| Initial load, 140k rows to a complete target | 876 s | 359 / 354 s, including container start | 20 s |
+| Highest change rate held (changes/s) | **about 60** | **about 1,000** | **about 2,000** |
+| Latency p50 / p99 at that rate, name path | 0.95 / 2.03 s | 1.05 / 1.92 s (forced), 0.98 / 2.27 s (default) | 0.85 / 1.37 s |
+| 30 s burst drained at | 121 changes/s | 2,231 / 2,335 changes/s | 3,016 changes/s |
+| Scripted correctness cases | 15 of 15 | 15 of 15 | 15 of 15 |
+| Wrong documents after the steps | none | up to 40 missing documents after each step below 4,000/s, a few with stale contents after 2,000 and 3,000/s; exact after 4,000/s, the burst and the kill | none |
+| kill -9 of the processing component under load | no loss, no duplicates; first output 106 s after the kill at 20/s, probes still 5 to 7 s at the end of the step | no loss, no duplicates; 46 / 51 s at 460/s | no loss, no duplicates; 24 s at 460/s |
+
+Flink's documents that went missing for a while under load, reported for 2026-12-04, are still there with the
+current versions and with both materializer settings. On this host Flink fell behind at 2,000/s (p50 15 to 17 s)
+where on the 2026-12-04 host it was borderline with the default materializer. With its original versions on the same
+host it was slower in the steps (p50 17 s already at 1,000/s, 29 s at 2,000/s) and faster in the burst (2,926/s
+against 2,231/s), so the upgrade does not explain the lower limit; the host does.
+RisingWave held 2,000/s as before and fell behind at 3,000/s (p99 6.1 s), where it was borderline before.
+
+Every step, check and log is under [`results/2026-12-18/`](results/2026-12-18/): `ts`, `flink-force-materialize`,
+`flink-default-materialize` and `rw` for the current releases, `ts-0.9.0-same-host` and
+`flink-force-materialize-original-versions` for the controls.
 
 ## Single-host results
 
@@ -239,8 +311,14 @@ Raw step files, logs and checks are under [`results/ec2-spike/`](results/ec2-spi
 
 You need Docker with Compose v2, Python 3 with `pymongo`, `psycopg2-binary` and `pymysql`, plus `jq` and `psql`. Put
 `flink-sql-connector-kafka-3.4.0-1.20.jar` and `flink-sql-connector-mongodb-2.0.0-1.20.jar` from Maven Central into
-`harness/flink-lib/`, and install the Tapstate 0.9.0 CLI into `harness/tapstate-cli/` with the project's
-`install/install.sh` (`TAPSTATE_VERSION=0.9.0`).
+`harness/flink-lib/`, and unpack the Tapstate CLI of the release under test (the `tapstate-<version>-linux-x64.tar.gz`
+release asset) into `harness/tapstate-cli/versions/<version>/` with `harness/tapstate-cli/tapstate` linking to its
+`bin/tapstate`.
+
+The Compose files default to the 2026-12-18 versions. To run other ones, set `TS_IMAGE`, `DBZ_IMAGE`, `KAFKA_IMAGE`,
+`FLINK_IMAGE` or `RW_IMAGE`; the 2026-12-04 run used `ghcr.io/tapstate/tapstate:0.9.0`,
+`debezium/connect:2.7.3.Final`, `apache/kafka:3.9.1` and `flink:1.20.3-java17`. On a host where port 27017 is taken,
+set `BENCH_MONGO_PORT`; `PYTHON` selects the interpreter.
 
 ```sh
 cd harness
@@ -249,7 +327,7 @@ cd harness
 ./run.sh rw "100 300 1000 2000 3000 4000" 500
 ./run_extra.sh ts "20 30 40" 20                     # more steps and a kill -9 with key moves off, on a running pipeline
 ./ts_idle.sh                                        # Tapstate idle cost and state size
-python3 analyze.py results > results/tables.md
+LABEL_TS="Tapstate 0.10.2" python3 analyze.py results > results/tables.md
 ```
 
 `run.sh SYSTEM "RATES" KILL_RATE` writes to `harness/results/SYSTEM/`. The published runs are under

@@ -18,7 +18,7 @@ x-flink-props: &flinkprops
     heartbeat.interval: 2000
 services:
   kafka:
-    image: apache/kafka:3.9.1
+    image: ${KAFKA_IMAGE:-apache/kafka:4.4.0}
     environment:
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
@@ -33,7 +33,7 @@ services:
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
       KAFKA_HEAP_OPTS: "-Xmx1g -Xms1g"
   connect:
-    image: debezium/connect:2.7.3.Final
+    image: ${DBZ_IMAGE:-quay.io/debezium/connect:3.8.0.Final}
     depends_on: [kafka]
     environment:
       BOOTSTRAP_SERVERS: kafka:9092
@@ -49,7 +49,7 @@ services:
       HEAP_OPTS: "-Xms512m -Xmx1g"
     ports: ["127.0.0.1:8083:8083"]
   jobmanager:
-    image: flink:1.20.3-java17
+    image: ${FLINK_IMAGE:-flink:1.20.6-java17}
     command: jobmanager
     environment: *flinkprops
     ports: ["127.0.0.1:8081:8081"]
@@ -57,7 +57,7 @@ services:
               "./flink-lib/flink-sql-connector-mongodb-2.0.0-1.20.jar:/opt/flink/lib/mongodb.jar:ro",
               "./flink:/job:ro", "flink-ckpt:/flink-ckpt"]
   taskmanager:
-    image: flink:1.20.3-java17
+    image: ${FLINK_IMAGE:-flink:1.20.6-java17}
     command: taskmanager
     depends_on: [jobmanager]
     environment: *flinkprops

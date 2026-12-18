@@ -5,9 +5,11 @@ set -u
 cd "$(dirname "$0")"
 SYS=$1; RATES=$2; KILL_RATE=$3; STEP_SECS=${STEP_SECS:-90}
 export COMPOSE_PROJECT_NAME=bench
+[ -n "${BENCH_MONGO_PORT:-}" ] && export BENCH_MONGO="mongodb://127.0.0.1:$BENCH_MONGO_PORT/?directConnection=true"
+PY=${PYTHON:-python3}
 . ./sys/$SYS.sh        # defines: FILES, COLL, start_pipeline, KILL_CMD, START_CMD
 R=results/$SYS; mkdir -p $R
-B="python3 bench.py --system $SYS --coll $COLL"
+B="$PY bench.py --system $SYS --coll $COLL"
 log() { echo "[$(date -u +%T)] $*" | tee -a $R/run.log; }
 log "fresh stack"
 docker compose $FILES down -v --remove-orphans >/dev/null 2>&1
