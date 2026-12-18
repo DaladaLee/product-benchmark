@@ -1,0 +1,228 @@
+{
+ "mongo_idle_ops_per_s": {
+  "insert": 0.0,
+  "query": 144.0,
+  "update": 17.3,
+  "delete": 0.0,
+  "getmore": 1.1,
+  "command": 100.4,
+  "tx_started": 24.8,
+  "tx_committed": 24.7,
+  "bytes_in": 281129.0,
+  "bytes_out": 584811.4
+ },
+ "docker": [
+  {
+   "bench-browser-gateway-1": {
+    "cpu": 0.0,
+    "mem_mib": 1.7
+   },
+   "bench-server-1": {
+    "cpu": 29.65,
+    "mem_mib": 1677.3
+   },
+   "bench-postgres-1": {
+    "cpu": 0.0,
+    "mem_mib": 52.4
+   },
+   "bench-mysql-1": {
+    "cpu": 0.3,
+    "mem_mib": 456.6
+   },
+   "bench-mongo-1": {
+    "cpu": 24.6,
+    "mem_mib": 5921.8
+   },
+   "mongo": {
+    "cpu": 3.24,
+    "mem_mib": 408.5
+   }
+  },
+  {
+   "bench-browser-gateway-1": {
+    "cpu": 0.0,
+    "mem_mib": 1.7
+   },
+   "bench-server-1": {
+    "cpu": 27.13,
+    "mem_mib": 1677.3
+   },
+   "bench-postgres-1": {
+    "cpu": 0.0,
+    "mem_mib": 52.4
+   },
+   "bench-mysql-1": {
+    "cpu": 0.33,
+    "mem_mib": 456.8
+   },
+   "bench-mongo-1": {
+    "cpu": 14.08,
+    "mem_mib": 5920.8
+   },
+   "mongo": {
+    "cpu": 3.16,
+    "mem_mib": 408.5
+   }
+  }
+ ],
+ "db_size_on_disk": {
+  "admin": 81920,
+  "config": 774144,
+  "local": 1429377024,
+  "tapstate_cache": 92774400,
+  "tapstate_config": 2379776,
+  "views": 6066176
+ },
+ "collections": {
+  "tapstate_cache.nest_state": {
+   "count": 10002,
+   "size": 131344217,
+   "storage": 50733056,
+   "indexes": 3776512
+  },
+  "tapstate_cache.srs_events": {
+   "count": 0,
+   "size": 0,
+   "storage": 27938816,
+   "indexes": 7454720
+  },
+  "views.player_360": {
+   "count": 10002,
+   "size": 7813115,
+   "storage": 5169152,
+   "indexes": 897024
+  },
+  "tapstate_cache.pipeline_node_minutes": {
+   "count": 858,
+   "size": 745368,
+   "storage": 143360,
+   "indexes": 315392
+  },
+  "tapstate_cache.connector_specs": {
+   "count": 8,
+   "size": 257428,
+   "storage": 110592,
+   "indexes": 20480
+  },
+  "tapstate_cache.connector_catalog": {
+   "count": 8,
+   "size": 78667,
+   "storage": 69632,
+   "indexes": 20480
+  },
+  "tapstate_cache.pipeline_observation": {
+   "count": 3,
+   "size": 69422,
+   "storage": 61440,
+   "indexes": 36864
+  },
+  "tapstate_cache.pipeline_rate_history": {
+   "count": 96,
+   "size": 56730,
+   "storage": 53248,
+   "indexes": 110592
+  },
+  "tapstate_cache.srs_models": {
+   "count": 6,
+   "size": 9390,
+   "storage": 36864,
+   "indexes": 73728
+  },
+  "tapstate_cache.srs_model_contexts": {
+   "count": 9,
+   "size": 10451,
+   "storage": 36864,
+   "indexes": 73728
+  },
+  "tapstate_cache.snapshot_counts": {
+   "count": 3,
+   "size": 969,
+   "storage": 36864,
+   "indexes": 73728
+  },
+  "tapstate_cache.cache_identity": {
+   "count": 1,
+   "size": 478,
+   "storage": 36864,
+   "indexes": 20480
+  },
+  "tapstate_cache.pipeline_state": {
+   "count": 1,
+   "size": 413,
+   "storage": 36864,
+   "indexes": 20480
+  },
+  "tapstate_cache.srs_log_bounds": {
+   "count": 3,
+   "size": 1678,
+   "storage": 36864,
+   "indexes": 20480
+  },
+  "tapstate_cache.srs_consumers": {
+   "count": 2,
+   "size": 1529,
+   "storage": 36864,
+   "indexes": 61440
+  },
+  "tapstate_cache.srs_consumer_offsets": {
+   "count": 2,
+   "size": 13985,
+   "storage": 36864,
+   "indexes": 40960
+  },
+  "tapstate_cache.pipeline_run_progress": {
+   "count": 1,
+   "size": 1118,
+   "storage": 36864,
+   "indexes": 20480
+  },
+  "tapstate_cache.pipeline_execution_graphs": {
+   "count": 3,
+   "size": 3666,
+   "storage": 36864,
+   "indexes": 147456
+  },
+  "tapstate_cache.nest_write_fences": {
+   "count": 1,
+   "size": 734,
+   "storage": 36864,
+   "indexes": 73728
+  },
+  "tapstate_cache.srs_chains": {
+   "count": 2,
+   "size": 4835,
+   "storage": 36864,
+   "indexes": 20480
+  },
+  "tapstate_cache.source_schemas": {
+   "count": 5,
+   "size": 4663,
+   "storage": 36864,
+   "indexes": 36864
+  },
+  "tapstate_cache.workload_claims": {
+   "count": 5,
+   "size": 5986,
+   "storage": 36864,
+   "indexes": 36864
+  },
+  "tapstate_config.pdk_note_scopes": {
+   "count": 6,
+   "size": 1723,
+   "storage": 36864,
+   "indexes": 36864
+  },
+  "tapstate_config.alert_instances": {
+   "count": 4,
+   "size": 7654,
+   "storage": 36864,
+   "indexes": 569344
+  },
+  "tapstate_config.alert_node_lifecycles": {
+   "count": 1,
+   "size": 837,
+   "storage": 36864,
+   "indexes": 73728
+  }
+ }
+}

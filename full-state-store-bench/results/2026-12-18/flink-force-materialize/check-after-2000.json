@@ -1,0 +1,139 @@
+{
+ "system": "flink",
+ "players": 10002,
+ "ok": false,
+ "converged_after_s": 1.2,
+ "mismatches": {
+  "missing_doc": 10,
+  "extra_doc": 0,
+  "name_tier": 0,
+  "contacts": 4,
+  "bets_count": 4,
+  "total_wagered": 4,
+  "last_game": 0,
+  "dup_docs": 0
+ },
+ "samples": [
+  {
+   "id": 679,
+   "field": "contacts",
+   "want": {
+    "contacts": []
+   },
+   "got": {
+    "contacts": [
+     {
+      "id": 1158,
+      "player_id": 679,
+      "kind": "email",
+      "value": "c1158@example.com"
+     }
+    ]
+   }
+  },
+  {
+   "id": 679,
+   "field": "bets_count",
+   "want": {
+    "bets": 19
+   },
+   "got": {
+    "bets": 13
+   }
+  },
+  {
+   "id": 679,
+   "field": "total_wagered",
+   "want": {
+    "total_wagered": 4905
+   },
+   "got": {
+    "total_wagered": 3901
+   }
+  },
+  {
+   "id": 2236,
+   "field": "contacts",
+   "want": {
+    "contacts": []
+   },
+   "got": {
+    "contacts": [
+     {
+      "id": 6706,
+      "player_id": 2236,
+      "kind": "email",
+      "value": "c6706@example.com"
+     }
+    ]
+   }
+  },
+  {
+   "id": 2236,
+   "field": "bets_count",
+   "want": {
+    "bets": 23
+   },
+   "got": {
+    "bets": 22
+   }
+  },
+  {
+   "id": 2236,
+   "field": "total_wagered",
+   "want": {
+    "total_wagered": 6503
+   },
+   "got": {
+    "total_wagered": 6178
+   }
+  },
+  {
+   "id": 3773,
+   "field": "contacts",
+   "want": {
+    "contacts": []
+   },
+   "got": {
+    "contacts": [
+     {
+      "id": 11319,
+      "player_id": 3773,
+      "kind": "phone",
+      "value": "c11319@example.com"
+     }
+    ]
+   }
+  },
+  {
+   "id": 3773,
+   "field": "bets_count",
+   "want": {
+    "bets": 25
+   },
+   "got": {
+    "bets": 22
+   }
+  }
+ ],
+ "bad_ids": {
+  "contacts": [
+   679,
+   2236,
+   3773,
+   5119
+  ],
+  "bets_count": [
+   679,
+   2236,
+   3773,
+   5119
+  ],
+  "total_wagered": [
+   679,
+   2236,
+   3773,
+   5119
+  ]
+ }
+}

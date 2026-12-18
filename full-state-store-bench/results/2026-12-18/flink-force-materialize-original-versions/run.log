@@ -1,0 +1,110 @@
+[07:31:27] fresh stack
+{"players": 10002, "contacts": 30000, "bets": 100000}
+ Volume bench_flink-ckpt  Creating
+ Volume bench_flink-ckpt  Created
+ Container bench-kafka-1  Creating
+ Container bench-jobmanager-1  Creating
+ Container bench-jobmanager-1  Created
+ Container bench-taskmanager-1  Creating
+ Container bench-kafka-1  Created
+ Container bench-connect-1  Creating
+ Container bench-taskmanager-1  Created
+ Container bench-connect-1  Created
+ Container bench-kafka-1  Starting
+ Container bench-jobmanager-1  Starting
+ Container bench-kafka-1  Started
+ Container bench-connect-1  Starting
+ Container bench-jobmanager-1  Started
+ Container bench-taskmanager-1  Starting
+ Container bench-connect-1  Started
+ Container bench-taskmanager-1  Started
+{"name":"crm","config":{"connector.class":"io.debezium.connector.postgresql.PostgresConnector","plugin.name":"pgoutput","database.hostname":"postgres","database.port":"5432","database.user":"postgres","database.password":"secret","database.dbname":"crm","topic.prefix":"crm","table.include.list":"public.players,public.contacts","slot.name":"dbz_crm","publication.autocreate.mode":"filtered","snapshot.mode":"initial","poll.interval.ms":"50","max.batch.size":"4096","max.queue.size":"16384","tombstones.on.delete":"false","name":"crm"},"tasks":[],"type":"source"}
+{"name":"wagers","config":{"connector.class":"io.debezium.connector.mysql.MySqlConnector","database.hostname":"mysql","database.port":"3306","database.user":"root","database.password":"secret","database.server.id":"5400","topic.prefix":"wagers","database.include.list":"wagers","table.include.list":"wagers.bets","schema.history.internal.kafka.bootstrap.servers":"kafka:9092","schema.history.internal.kafka.topic":"schemahistory.wagers","snapshot.mode":"initial","poll.interval.ms":"50","max.batch.size":"4096","max.queue.size":"16384","tombstones.on.delete":"false","name":"wagers"},"tasks":[],"type":"source"}
+WARNING: Unknown module: jdk.compiler specified to --add-exports
+WARNING: Unknown module: jdk.compiler specified to --add-exports
+WARNING: Unknown module: jdk.compiler specified to --add-exports
+WARNING: Unknown module: jdk.compiler specified to --add-exports
+WARNING: Unknown module: jdk.compiler specified to --add-exports
+Dec 18, 2026 7:32:29 AM org.jline.utils.Log logr
+WARNING: Unable to create a system terminal, creating a dumb terminal (enable debug logging for more information)
+[34;1m[INFO] Executing SQL from file.[0m
+
+Command history file path: /root/.flink-sql-history
+Flink SQL> [34;1m[INFO] Execute statement succeeded.[0m
+
+Flink SQL> [34;1m[INFO] Execute statement succeeded.[0m
+
+Flink SQL> [34;1m[INFO] Execute statement succeeded.[0m
+
+Flink SQL> [34;1m[INFO] Execute statement succeeded.[0m
+
+Flink SQL> [34;1m[INFO] Execute statement succeeded.[0m
+
+Flink SQL> [34;1m[INFO] Execute statement succeeded.[0m
+
+Flink SQL> 
+> CREATE TABLE players (id INT, name STRING, tier STRING, PRIMARY KEY (id) NOT ENFORCED) WITH (
+>   'connector' = 'kafka', 'topic' = 'crm.public.players', 'properties.bootstrap.servers' = 'kafka:9092',
+>   'properties.group.id' = 'flink', 'scan.startup.mode' = 'earliest-offset', 'format' = 'debezium-json')[34;1m[INFO] Execute statement succeeded.[0m
+
+Flink SQL> CREATE TABLE contacts (id INT, player_id INT, kind STRING, `value` STRING, deleted_at BIGINT, PRIMARY KEY (id) NOT ENFORCED) WITH (
+>   'connector' = 'kafka', 'topic' = 'crm.public.contacts', 'properties.bootstrap.servers' = 'kafka:9092',
+>   'properties.group.id' = 'flink', 'scan.startup.mode' = 'earliest-offset', 'format' = 'debezium-json')[34;1m[INFO] Execute statement succeeded.[0m
+
+Flink SQL> CREATE TABLE bets (id INT, player_id INT, game STRING, amount INT, placed_at BIGINT, PRIMARY KEY (id) NOT ENFORCED) WITH (
+>   'connector' = 'kafka', 'topic' = 'wagers.wagers.bets', 'properties.bootstrap.servers' = 'kafka:9092',
+>   'properties.group.id' = 'flink', 'scan.startup.mode' = 'earliest-offset', 'format' = 'debezium-json')[34;1m[INFO] Execute statement succeeded.[0m
+
+Flink SQL> 
+> CREATE TABLE player_360 (
+>   id INT, name STRING, tier STRING,
+>   contacts ARRAY<ROW<id INT, player_id INT, kind STRING, `value` STRING>>,
+>   bets BIGINT, total_wagered INT, last_game STRING,
+>   PRIMARY KEY (id) NOT ENFORCED
+> ) WITH ('connector' = 'mongodb', 'uri' = 'mongodb://mongo:27017/?directConnection=true',
+>   'database' = 'views', 'collection' = 'flink_player_360',
+>   'sink.buffer-flush.max-rows' = '1000', 'sink.buffer-flush.interval' = '200ms',
+>   'sink.delivery-guarantee' = 'at-least-once')[34;1m[INFO] Execute statement succeeded.[0m
+
+Flink SQL> 
+> -- Soft-deleted contacts drop out of the filter; ARRAY_AGG retracts them from the array.
+> CREATE VIEW contact_arr AS
+>   SELECT player_id,
+>          ARRAY_AGG(CAST(ROW(id, player_id, kind, `value`) AS ROW<id INT, player_id INT, kind STRING, `value` STRING>))[34;1m[INFO] Execute statement succeeded.[0m
+
+Flink SQL> CREATE VIEW bet_stats AS
+>   SELECT player_id, COUNT(*) AS bets, SUM(amount)[34;1m[INFO] Execute statement succeeded.[0m
+
+Flink SQL> -- "latest by placed_at" needs a retractable Top-1, so deleting the latest bet falls back correctly.
+> CREATE VIEW last_bet AS
+>   SELECT player_id, game FROM (
+>     SELECT player_id, game, ROW_NUMBER() OVER (PARTITION BY player_id ORDER BY placed_at DESC) AS rn FROM bets)[34;1m[INFO] Execute statement succeeded.[0m
+
+Flink SQL> 
+> INSERT INTO player_360
+> SELECT p.id, p.name, p.tier, c.contacts, COALESCE(s.bets, 0), COALESCE(s.total_wagered, 0)[34;1m[INFO] Submitting SQL update statement to the cluster...[0m
+[34;1m[INFO] SQL update statement has been successfully submitted to the cluster:[0m
+Job ID: 375160b693a4c17b3c8ee887fec55dca
+
+
+Flink SQL> 
+Shutting down the session...
+done.
+[07:32:36] pipeline started; waiting for initial load
+{"system": "flink", "players": 10002, "ok": true, "converged_after_s": 308.9, "mismatches": {"missing_doc": 0, "extra_doc": 0, "name_tier": 0, "contacts": 0, "bets_count": 0, "total_wagered": 0, "last_game": 0, "dup_docs": 0}, "bad_ids": {}}
+[07:37:46] initial load wall: {"initial_load_s": 349.3}
+[07:37:48] scripted correctness
+{"system": "flink", "cases": [{"case": "late bet keeps last_game, adds to totals", "ok": true, "seconds": 0.36}, {"case": "newer bet sets last_game", "ok": true, "seconds": 0.8}, {"case": "deleting latest bet restores previous last_game", "ok": true, "seconds": 0.54}, {"case": "bet amount update", "ok": true, "seconds": 0.55}, {"case": "soft delete removes contact", "ok": true, "seconds": 0.78}, {"case": "undelete restores contact", "ok": true, "seconds": 0.54}, {"case": "contact move: old parent", "ok": true, "seconds": 0.54}, {"case": "contact move: new parent", "ok": true, "seconds": 0.05}, {"case": "contact primary key change", "ok": true, "seconds": 1.06}, {"case": "bet move: old parent", "ok": true, "seconds": 0.83}, {"case": "bet move: new parent", "ok": true, "seconds": 0.05}, {"case": "bet primary key change", "ok": true, "seconds": 0.05}, {"case": "children before parent", "ok": true, "seconds": 0.54}, {"case": "parent hard delete removes document", "ok": true, "seconds": 0.45}, {"case": "multi-row transaction", "ok": true, "seconds": 0.78}], "passed": 15, "total": 15}
+[07:37:59] step 1000/s
+{"system": "flink", "rate_offered": 1000.0, "secs": 90.0, "applied_per_s": 994.7, "latency": {"name": {"n": 375, "pending": 0, "p50": 16.803383111953735, "p95": 18.725614070892334, "p99": 19.149096965789795, "max": 19.34427046775818}, "bet": {"n": 375, "pending": 0, "p50": 15.33122444152832, "p95": 17.198764324188232, "p99": 17.30740761756897, "max": 18.071675539016724}}, "latency_first_half_p50": {"name": 16.954742431640625, "bet": 16.447739839553833}, "latency_second_half_p50": {"name": 16.621248722076416, "bet": 14.162526369094849}, "unarrived_after_grace": 0, "mongo_ops_per_s": {"insert": 0.0, "query": 12.4, "update": 1084.5, "delete": 261.1, "getmore": 394.2, "command": 3.9, "tx_started": 0.0, "tx_committed": 0.0, "bytes_in": 660288.9, "bytes_out": 1277436.4}, "kill": {}}
+{"system": "flink", "players": 10002, "ok": false, "converged_after_s": 0.8, "mismatches": {"missing_doc": 36, "extra_doc": 0, "name_tier": 0, "contacts": 2, "bets_count": 1, "total_wagered": 1, "last_game": 0, "dup_docs": 0}, "bad_ids": {"contacts": [3882, 9197], "bets_count": [3882], "total_wagered": [3882]}}
+[07:41:43] step 2000/s
+{"system": "flink", "rate_offered": 2000.0, "secs": 90.0, "applied_per_s": 1962.4, "latency": {"name": {"n": 375, "pending": 0, "p50": 28.67385172843933, "p95": 36.3640923500061, "p99": 37.7499737739563, "max": 38.552828550338745}, "bet": {"n": 375, "pending": 0, "p50": 21.452452182769775, "p95": 25.655864238739014, "p99": 26.2033908367157, "max": 26.603008270263672}}, "latency_first_half_p50": {"name": 21.895091772079468, "bet": 17.71289324760437}, "latency_second_half_p50": {"name": 31.27829909324646, "bet": 24.129252195358276}, "unarrived_after_grace": 0, "mongo_ops_per_s": {"insert": 0.0, "query": 11.7, "update": 1345.9, "delete": 203.8, "getmore": 295.0, "command": 3.7, "tx_started": 0.0, "tx_committed": 0.0, "bytes_in": 758842.7, "bytes_out": 1517948.2}, "kill": {}}
+{"system": "flink", "players": 10002, "ok": false, "converged_after_s": 1.3, "mismatches": {"missing_doc": 19, "extra_doc": 0, "name_tier": 0, "contacts": 1, "bets_count": 1, "total_wagered": 1, "last_game": 0, "dup_docs": 0}, "bad_ids": {"contacts": [257], "bets_count": [257], "total_wagered": [257]}}
+[07:45:42] burst
+{"system": "flink", "events": 192179, "generate_s": 30.0, "generate_rate": 6403.4, "drained": true, "drain_end_s": 65.7, "lag_after_generation_s": {"name": 35.7, "bet": 26.7}, "processed_rate": 2926.4, "mongo_ops_per_s": {"insert": 0.0, "query": 10.4, "update": 2203.4, "delete": 162.6, "getmore": 228.3, "command": 3.7, "tx_started": 0.0, "tx_committed": 0.0, "bytes_in": 1408516.3, "bytes_out": 2755325.7}}
+{"system": "flink", "players": 10002, "ok": false, "converged_after_s": 1.4, "mismatches": {"missing_doc": 3, "extra_doc": 0, "name_tier": 0, "contacts": 0, "bets_count": 0, "total_wagered": 0, "last_game": 0, "dup_docs": 0}, "bad_ids": {}}
+[07:48:52] kill -9 under load at 500/s
+{"system": "flink", "rate_offered": 500.0, "secs": 180.0, "applied_per_s": 479.9, "latency": {"name": {"n": 825, "pending": 0, "p50": 0.7311925888061523, "p95": 16.402196645736694, "p99": 22.030131816864014, "max": 23.6301167011261}, "bet": {"n": 825, "pending": 0, "p50": 0.36756134033203125, "p95": 23.040224075317383, "p99": 28.31032681465149, "max": 29.909987211227417}}, "latency_first_half_p50": {"name": 0.7870481014251709, "bet": 0.44663500785827637}, "latency_second_half_p50": {"name": 0.7007467746734619, "bet": 0.3425431251525879}, "unarrived_after_grace": 0, "mongo_ops_per_s": {"insert": 0.0, "query": 13.7, "update": 563.4, "delete": 67.3, "getmore": 120.6, "command": 4.1, "tx_started": 0.0, "tx_committed": 0.0, "bytes_in": 496365.7, "bytes_out": 818746.8}, "kill": {"killed_at_s": 60.0, "restarted_at_s": 70.4}}
+{"system": "flink", "players": 10002, "ok": true, "converged_after_s": 1.7, "mismatches": {"missing_doc": 0, "extra_doc": 0, "name_tier": 0, "contacts": 0, "bets_count": 0, "total_wagered": 0, "last_game": 0, "dup_docs": 0}, "bad_ids": {}}
+[07:51:57] done

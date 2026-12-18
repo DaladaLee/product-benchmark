@@ -1,6 +1,6 @@
 services:
   server:
-    image: ghcr.io/tapstate/tapstate:0.9.0
+    image: ${TS_IMAGE:-ghcr.io/tapstate/tapstate:0.10.2}
     depends_on:
       mongo:
         condition: service_healthy
