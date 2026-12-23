@@ -1,8 +1,8 @@
 # copybench harness
 
-One deterministic MongoDB workload for both benchmark paths: direct writes to the target, and Tapstate Copy CDC
-(load and prewrite the source, then verify the target). It is written in Java, like Tapstate, so both paths share the
-same JVM benchmarking and profiling tools.
+One deterministic MongoDB workload tool. `direct` is path A of the A/B test (see [../README.md](../README.md));
+`load`, `prewrite` and `verify` are the harness around both paths. It is written in Java, like Tapstate, so both
+paths share the same JVM benchmarking and profiling tools.
 
 ## Build
 
@@ -23,7 +23,7 @@ java -jar target/copybench.jar <command> --uri U [--db copybench] [--coll items]
 | --- | --- |
 | `load` | Drops the collection and inserts the `N` initial documents. Untimed setup. |
 | `prewrite` | Applies the `M` backlog ops in trace order as ordered client-level bulk writes (`MongoClient.bulkWrite`, MongoDB 8.0+), so mixed inserts and updates travel in one command per `--batch` ops. Untimed. Requires a freshly loaded collection. |
-| `direct` | Builds and BSON-encodes every write model first, then times the replay: ops are partitioned by key across `--concurrency` workers (each key stays in one worker, in trace order), each worker sends ordered bulk writes of `--batch` ops. The monotonic timer starts just before the first submission and stops at the last acknowledgement. Requires a freshly loaded collection. |
+| `direct` | Path A. Builds and BSON-encodes every write model first, then times the replay. Every op is the request Copy's MongoDB sink sends: an upsert on `{_id}` with `$set` of the document's full after-image. Ops are partitioned by key across `--concurrency` workers (each key stays in one worker, in trace order); each worker sends ordered bulk writes of `--batch` ops. The monotonic timer starts just before the first submission and stops at the last acknowledgement. Requires a freshly loaded collection. |
 | `verify` | Checks document count, `sum(seq)` and a deterministic sample of 1000 documents field by field. Exit 1 on mismatch. With `--wait` it polls count and `sum(seq)` until they match or `--timeout-s` passes. |
 
 Every write is checked against its acknowledgement: inserted, matched and modified counts must equal the batch, so a
@@ -42,9 +42,7 @@ duplicate or already-applied write fails the run. Exit codes: 0 pass, 1 failure,
 | `--write-concern` / `--journal` | `majority` / `true` | Applied to every write of load, prewrite and direct. |
 | `--wait`, `--timeout-s`, `--poll-ms` | off, `600`, `1000` | Verify polling. |
 
-Batch 1024 and concurrency 4 equal Tapstate's Copy sink defaults at revision 1b8c0e08.
-
-Documents are about 1 KB: `{_id: int64, seq: int64, group: 0..999, note: 32 hex, payload: 920 hex}`. Keys are unique
+Documents are about 1 KB: `{_id, seq, group: 0..999, note: 32 hex, payload: 920 hex}`; every integer is Int64. Keys are unique
 random-looking signed 64-bit values. Initial documents have `seq` 0 and backlog op `i` writes `seq` `i + 1`, so `seq`
 only grows per key and the final `sum(seq)` is reached only once every op has landed. Direct keeps all encoded write
 models in memory, about 1 KB per op, so size the JVM heap (`-Xmx`) for large backlogs; prewrite holds one batch.
