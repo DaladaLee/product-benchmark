@@ -2,7 +2,7 @@
 # run-small-on-cluster.sh ENV_ID A_LABEL B_LABEL: run ON the Bench Host, from a copy of self-hosted-copy-cdc.
 # One clean A/B pair on a ready bench Copy cluster. Every script runs on the node it acts on; this host only
 # connects with `bench ssh`, ships scripts and collects results.
-#   sh rig/run-small-on-cluster.sh copy-qx a-small-3 b_small_3
+#   sh rig/run-small-on-cluster.sh <env-id> a-small-1 b_small_1
 # Steps: ship this directory to all four nodes -> check the runtime's images and connector (load or pull missing
 #   ones) -> reset source/store/target (rig/reset-db-node.sh) and remove Tapstate (rig/reset-runtime.sh) ->
 #   start a node-local sampler on every node (rig/sample-node-start.sh) -> path A (rig/run-direct.sh) on the
