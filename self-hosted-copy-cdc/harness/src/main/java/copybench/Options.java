@@ -14,12 +14,15 @@ final class Options {
                      [--batch 1024 (prewrite 10000)] [--concurrency 4 (direct only)] [--write-concern majority] [--journal true]
                      [--out result.json]
                    java -jar copybench.jar await-writes --uri <mongodb-uri> --expect-updates N --ready-file F
-                     [--timeout-s 600] [--poll-ms 100] [--out result.json]""";
+                     [--timeout-s 600] [--poll-ms 100] [--store-uri <mongodb-uri> --store-db D --timeline f.jsonl]
+                     [--out result.json]""";
 
     private static final Set<String> VALUED = Set.of("uri", "db", "coll", "seed", "initial", "backlog",
             "insert-ratio", "update-fields", "batch", "concurrency", "write-concern", "journal", "timeout-s",
-            "poll-ms", "out", "expect-updates", "ready-file");
-    private static final Set<String> AWAIT_ONLY = Set.of("expect-updates", "ready-file", "timeout-s", "poll-ms");
+            "poll-ms", "out", "expect-updates", "ready-file", "store-uri", "store-db", "timeline");
+    private static final Set<String> AWAIT_ONLY = Set.of("expect-updates", "ready-file", "timeout-s", "poll-ms",
+            "store-uri", "store-db", "timeline");
+    private static final Set<String> TIMELINE = Set.of("store-uri", "store-db", "timeline");
     static final String AWAIT_WRITES = "await-writes";
     static final Set<String> COMMANDS = Set.of("load", "prewrite", "direct", "verify", AWAIT_WRITES);
     // Equal to Tapstate's Copy sink defaults at revision 1b8c0e08 (BatchSpec.DEFAULT_MAX_RECORDS = 1024 and
@@ -42,6 +45,10 @@ final class Options {
     final String readyFile;
     final int timeoutSeconds;
     final int pollMillis;
+    /** SRS ring timeline of await-writes: all three set or all null. */
+    final String storeUri;
+    final String storeDb;
+    final String timeline;
     final String out;
 
     Options(String[] args) {
@@ -81,6 +88,13 @@ final class Options {
             readyFile = required(v, "ready-file");
             timeoutSeconds = positive(v.getOrDefault("timeout-s", "600"), "timeout-s");
             pollMillis = positive(v.getOrDefault("poll-ms", "100"), "poll-ms");
+            long given = TIMELINE.stream().filter(v::containsKey).count();
+            if (given != 0 && given != TIMELINE.size()) {
+                throw new UsageException("--store-uri, --store-db and --timeline go together");
+            }
+            storeUri = v.get("store-uri");
+            storeDb = v.get("store-db");
+            timeline = v.get("timeline");
             db = "admin";
             coll = "unused"; // Target opens a collection handle; await-writes only runs serverStatus
             workload = null;
@@ -99,6 +113,9 @@ final class Options {
         readyFile = null;
         timeoutSeconds = 0;
         pollMillis = 0;
+        storeUri = null;
+        storeDb = null;
+        timeline = null;
         db = v.getOrDefault("db", "copybench");
         coll = v.getOrDefault("coll", "items");
         String fields = v.getOrDefault("update-fields", "small");
