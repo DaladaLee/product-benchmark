@@ -11,7 +11,8 @@
 # the target mongod's write counters around the replay, the resolved plan parallelism and, with PROFILE=1, a
 # profile of the target db.
 # Writes OUT/LABEL/{summary.json,srs-evidence.json,plan.json,target-writes.json,await-writes.json,verify.json,
-# phases.jsonl,...}; exits 1 when await-writes times out, verify fails, the SRS check (no SRS ring in the store) or the parallelism assertion fails.
+# phases.jsonl,...}; exits 1 when the resolved plan's parallelism and batch are not verified equal to params.env,
+# await-writes times out, verify fails or the SRS check (no SRS ring in the store) fails.
 # Environment: SOURCE_URI, STORE_URI, TARGET_URI, TAPSTATE_API, TAPSTATE_CREDS, OUT, MONGOSH
 #   (see rig/params.env); COPYBENCH (default: java $COPYBENCH_JAVA_OPTS -jar <this repo>/harness/target/copybench.jar);
 #   PROFILE=1.
@@ -98,26 +99,24 @@ wait_for "target count $INITIAL" '[ "$(target_count)" = "$INITIAL" ]'
 # Parallelism assertion, before the timer: GET /api/pipelines/<id>/status carries plan.nodes[] with each node's
 # effective parallelism and batch.maxRecords (PipelineObservationApiTest at 1b8c0e08). The run's plan is fixed
 # by the same pipeline config the resume runs on. Sink nodes are named serve.<...>; the other node is the source.
-# TODO: the node naming is taken from the test fixture ("serve.s"); confirm against a real plan.json.
+# Anything but a plan whose every node matches params.env fails the run.
 api GET "/api/pipelines/$PIPE/status" > "$RUN/plan.json"
-PARALLELISM=$(python3 - "$RUN/plan.json" "$SINK_PARALLELISM" "$SINK_BATCH" "$SOURCE_PARALLELISM" <<'EOF'
+python3 - "$RUN/plan.json" "$SINK_PARALLELISM" "$SINK_BATCH" "$SOURCE_PARALLELISM" <<'EOF' || {
 import json, sys
 plan = json.load(open(sys.argv[1])).get("plan")
 sp, sb, src = (int(v) for v in sys.argv[2:5])
 if not plan or not plan.get("nodes"):
-    print("unverified"); sys.exit(0)
+    sys.exit("status carries no plan.nodes")
 bad = []
 for n in plan["nodes"]:
     eff, batch = n.get("effective"), (n.get("batch") or {}).get("maxRecords")
     if n["node"].startswith("serve."):
         if eff != sp or batch != sb: bad.append(f"{n['node']}: effective={eff} batch={batch}, want {sp}/{sb}")
     elif eff != src: bad.append(f"{n['node']}: effective={eff}, want {src}")
-if bad: print("mismatch: " + "; ".join(bad), file=sys.stderr); print("mismatch"); sys.exit(0)
-print("verified")
+if bad: sys.exit("mismatch: " + "; ".join(bad))
 EOF
-)
-echo "run-copy: parallelism $PARALLELISM (see $RUN/plan.json)"
-[ "$PARALLELISM" != mismatch ] || exit 1
+  echo "run-copy: parallelism not verified, see $RUN/plan.json" >&2; exit 1; }
+echo "run-copy: parallelism verified (see $RUN/plan.json)"
 
 echo "== stop retaining state, prewrite $BACKLOG ops"
 api POST "/api/pipelines/$PIPE:stop" '{"purgeState":false}' > /dev/null
@@ -201,7 +200,7 @@ cat > "$RUN/summary.json" <<EOF
  "resumeEpochMs": $RESUME_MS, "matchEpochMs": $MATCH_MS, "resumeToMatchSeconds": $SECONDS_X, "opsPerSecond": $OPS,
  "timerEnd": "await-writes.json firstMatchEpochMs", "awaitWrites": $(cat "$RUN/await-writes.json"),
  "verify": "$VERIFY", "verifyNote": $COUNTER_NOTE, "srsOk": $SRS_OK, "srsEvidence": "srs-evidence.json",
- "parallelism": {"status": "$PARALLELISM", "sink": $SINK_PARALLELISM, "sinkBatch": $SINK_BATCH, "source": $SOURCE_PARALLELISM},
+ "parallelism": {"status": "verified", "sink": $SINK_PARALLELISM, "sinkBatch": $SINK_BATCH, "source": $SOURCE_PARALLELISM},
  "targetWrites": $(cat "$RUN/target-writes.json")}
 EOF
 cat "$RUN/summary.json"
