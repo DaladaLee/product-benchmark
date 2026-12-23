@@ -2,6 +2,7 @@ package copybench;
 
 import com.mongodb.client.model.InsertOneModel;
 import com.mongodb.client.model.WriteModel;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -15,7 +16,7 @@ import org.bson.RawBsonDocument;
 import org.bson.json.JsonMode;
 import org.bson.json.JsonWriterSettings;
 
-/** Entry point: load, prewrite, direct and verify for the Copy CDC benchmark. Exit 0 pass, 1 failure, 2 usage. */
+/** Entry point: load, prewrite, direct, verify and await-writes for the Copy CDC benchmark. Exit 0 pass, 1 failure, 2 usage. */
 public final class Main {
     private Main() {
     }
@@ -43,6 +44,16 @@ public final class Main {
     }
 
     static boolean run(Options o) throws Exception {
+        if (o.command.equals(Options.AWAIT_WRITES)) {
+            try (Target target = new Target(o)) {
+                Document result = new Document("command", o.command).append("hosts", target.hosts);
+                boolean passed = AwaitWrites.run(o, target, result);
+                write(o, result.append("passed", passed));
+                System.out.println(o.command + " " + (passed ? "PASS" : "FAIL") + " expectUpdates=" + o.expectUpdates
+                        + " polls=" + result.get("polls") + " firstMatchEpochMs=" + result.get("firstMatchEpochMs"));
+                return passed;
+            }
+        }
         Workload w = o.workload;
         Trace trace = Trace.generate(w);
         try (Target target = new Target(o)) {
@@ -65,10 +76,6 @@ public final class Main {
                             .append("sumSeq", trace.expectedSumSeq))
                     .append("serverVersion", target.serverVersion())
                     .append("javaVersion", System.getProperty("java.version"));
-            if (o.command.equals("verify")) {
-                result.append("wait", o.waitForMatch).append("timeoutSeconds", o.timeoutSeconds)
-                        .append("pollMillis", o.pollMillis);
-            }
             boolean passed;
             String extra;
             switch (o.command) {
@@ -98,7 +105,7 @@ public final class Main {
                 }
                 case "verify" -> {
                     long start = System.currentTimeMillis();
-                    passed = Verify.run(o, target, trace, result);
+                    passed = Verify.run(target, trace, result);
                     long end = System.currentTimeMillis();
                     result.append("startEpochMs", start).append("endEpochMs", end)
                             .append("elapsedSeconds", (end - start) / 1000.0);
@@ -106,8 +113,7 @@ public final class Main {
                     Document sample = (Document) result.get("sample");
                     extra = "count=" + observed.get("count") + "/" + trace.expectedCount()
                             + " sumSeq=" + observed.get("sumSeq") + "/" + trace.expectedSumSeq
-                            + " sampleBad=" + sample.get("bad") + "/" + sample.get("checked")
-                            + (o.waitForMatch ? " firstMatchEpochMs=" + result.get("firstMatchEpochMs") : "");
+                            + " sampleBad=" + sample.get("bad") + "/" + sample.get("checked");
                     if (!passed) {
                         for (Object ex : (List<?>) sample.get("examples")) {
                             System.err.println("mismatch: " + ex);
@@ -116,17 +122,19 @@ public final class Main {
                 }
                 default -> throw new IllegalStateException("unreachable command " + o.command);
             }
-            result.append("passed", passed);
-            if (o.out != null) {
-                String json = result.toJson(JsonWriterSettings.builder().outputMode(JsonMode.RELAXED).indent(true)
-                        .build());
-                Files.writeString(Path.of(o.out), json + "\n", StandardCharsets.UTF_8);
-            }
+            write(o, result.append("passed", passed));
             System.out.printf(Locale.ROOT, "%s %s %s elapsed=%.3fs seed=%d initial=%d backlog=%d batch=%d "
                             + "concurrency=%d w=%s j=%s trace=%s%n", o.command, passed ? "PASS" : "FAIL", extra,
                     result.getDouble("elapsedSeconds"), w.seed(), w.initial(), w.backlog(), o.batch,
                     o.concurrency, o.writeConcern, o.journal, result.getString("traceSha256").substring(0, 12));
             return passed;
+        }
+    }
+
+    private static void write(Options o, Document result) throws IOException {
+        if (o.out != null) {
+            String json = result.toJson(JsonWriterSettings.builder().outputMode(JsonMode.RELAXED).indent(true).build());
+            Files.writeString(Path.of(o.out), json + "\n", StandardCharsets.UTF_8);
         }
     }
 

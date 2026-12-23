@@ -94,39 +94,10 @@ final class Verify {
         return s.length() > 60 ? s.substring(0, 60) + "..." : s;
     }
 
-    /**
-     * Without wait, one comparison. With wait, polls count and sum(seq) until they match and records the poll that
-     * first saw the match, then checks the sample once. sum(seq) reaches its expected value only after every op has
-     * landed, because seq only grows per key.
-     */
-    static boolean run(Options o, Target target, Trace trace, Document result) throws InterruptedException {
-        long expectedCount = trace.expectedCount();
-        long expectedSum = trace.expectedSumSeq;
-        long pollStartEpochMs = System.currentTimeMillis();
+    /** One comparison of count, sum(seq) and the sample. Scans the collection, so it never runs inside a timed phase. */
+    static boolean run(Target target, Trace trace, Document result) {
         Target.Totals totals = target.totals();
-        if (o.waitForMatch) {
-            // The match happened after the start of the last mismatching poll and before the end of the matching
-            // one, so those two readings bound the true time from below and above.
-            long deadline = System.nanoTime() + o.timeoutSeconds * 1_000_000_000L;
-            int polls = 1;
-            Long lastMismatchEpochMs = null;
-            while (totals.count() != expectedCount || totals.sumSeq() != expectedSum) {
-                lastMismatchEpochMs = pollStartEpochMs;
-                if (System.nanoTime() > deadline) {
-                    break;
-                }
-                Thread.sleep(o.pollMillis);
-                pollStartEpochMs = System.currentTimeMillis();
-                totals = target.totals();
-                polls++;
-            }
-            boolean matched = totals.count() == expectedCount && totals.sumSeq() == expectedSum;
-            result.append("polls", polls)
-                    .append("lastMismatchEpochMs", lastMismatchEpochMs)
-                    .append("firstMatchEpochMs", matched ? System.currentTimeMillis() : null)
-                    .append("timedOut", !matched);
-        }
-        boolean totalsOk = totals.count() == expectedCount && totals.sumSeq() == expectedSum;
+        boolean totalsOk = totals.count() == trace.expectedCount() && totals.sumSeq() == trace.expectedSumSeq;
         SampleResult sample = checkSample(target, trace);
         result.append("observed", new Document("count", totals.count()).append("sumSeq", totals.sumSeq()))
                 .append("sample", new Document("checked", sample.checked()).append("bad", sample.bad())

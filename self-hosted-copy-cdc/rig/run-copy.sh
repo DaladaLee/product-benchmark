@@ -3,12 +3,15 @@
 # One Copy CDC run against a running Tapstate server. All parameters come from rig/params.env.
 # The pipeline is copy_LABEL, the source db src_LABEL and the target db tgt_LABEL, so reruns need no reinstall.
 # Steps: load source -> connections + Copy pipeline (tapstate/pipeline/*.tap.yml) -> start -> target count == INITIAL
-#   -> stop retaining state -> prewrite BACKLOG -> resume (timer starts) -> verify --wait (timer stops).
+#   -> stop retaining state -> prewrite BACKLOG -> resume (timer starts) -> await-writes (timer stops at the first
+#   POLL_MS poll where the target's opcounters.update grew by BACKLOG) -> full verify (untimed, must pass).
+# Every poll inside the timed phase is one serverStatus (O(1) in data size); the full verify scans the collection
+# and so runs only after the timer has stopped.
 # Evidence: the store's SRS ring bounds at stop / before resume / after verify,
 # the target mongod's write counters around the replay, the resolved plan parallelism and, with PROFILE=1, a
 # profile of the target db.
-# Writes OUT/LABEL/{summary.json,srs-evidence.json,plan.json,target-writes.json,verify.json,phases.jsonl,...};
-# exits 1 when verify, the SRS check (no SRS ring in the store) or the parallelism assertion fails.
+# Writes OUT/LABEL/{summary.json,srs-evidence.json,plan.json,target-writes.json,await-writes.json,verify.json,
+# phases.jsonl,...}; exits 1 when await-writes times out, verify fails, the SRS check (no SRS ring in the store) or the parallelism assertion fails.
 # Environment: SOURCE_URI, STORE_URI, TARGET_URI, TAPSTATE_API, TAPSTATE_CREDS, OUT, MONGOSH
 #   (see rig/params.env); COPYBENCH (default: java -jar <this repo>/harness/target/copybench.jar); PROFILE=1.
 set -eu
@@ -57,7 +60,8 @@ wait_for() { # DESCRIPTION SHELL-CONDITION
   done
 }
 now_ms() { date +%s%3N; }
-target_count() { mongo "$TARGET_URI" "return db.getSiblingDB('$TGT_DB').$COLL.countDocuments({});"; }
+# Collection metadata count, O(1); exact here because the target only receives the snapshot inserts.
+target_count() { mongo "$TARGET_URI" "return db.getSiblingDB('$TGT_DB').$COLL.estimatedDocumentCount();"; }
 # largestSequence of every SRS ring in the store's cache database(s); ring ids are srs-log-bounds:srs.<chain>.<table>.
 SRS_BOUNDS='const r = {};
   for (const x of db.adminCommand({listDatabases: 1, nameOnly: true}).databases) {
@@ -138,12 +142,25 @@ BEFORE=$(mongo "$TARGET_URI" "$COUNTERS")
 SRS_BEFORE_RESUME=$(srs_bounds)
 
 echo "== resume"
+# await-writes reads its update-counter baseline, then creates READY; nothing writes to the target until the resume
+# call below, so the baseline holds. On path B every backlog op reaches the target as one update statement (an
+# upsert with $set), so BACKLOG statements mark the end of the replay.
+READY=$RUN/await-writes.ready
+# shellcheck disable=SC2086
+$COPYBENCH await-writes --uri "$TARGET_URI" --expect-updates "$BACKLOG" --ready-file "$READY" \
+  --timeout-s "$TIMEOUT_S" --poll-ms "$POLL_MS" --out "$RUN/await-writes.json" &
+AWAIT_PID=$!
+wait_for "await-writes baseline" '[ -e "$READY" ] || ! kill -0 "$AWAIT_PID" 2>/dev/null'
+[ -e "$READY" ] || { wait "$AWAIT_PID" || true; echo "run-copy: await-writes exited before its baseline" >&2; exit 1; }
 RESUME_MS=$(now_ms)
 api POST "/api/pipelines/$PIPE:start" > /dev/null
-RC=0
-copybench verify "$TGT_URI" "$TGT_DB" verify.json --wait --timeout-s "$TIMEOUT_S" --poll-ms "$POLL_MS" || RC=$?
-MATCH_MS=$(now_ms)
+AWAIT_RC=0
+wait "$AWAIT_PID" || AWAIT_RC=$?
+[ "$AWAIT_RC" = 0 ] || { echo "run-copy: await-writes failed (exit $AWAIT_RC), see $RUN/await-writes.json" >&2; exit 1; }
+MATCH_MS=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["firstMatchEpochMs"])' "$RUN/await-writes.json")
 SRS_AFTER_VERIFY=$(srs_bounds)
+RC=0
+copybench verify "$TGT_URI" "$TGT_DB" verify.json || RC=$?
 
 mongo "$TARGET_URI" "const b = $BEFORE; const a = (() => { $COUNTERS })(); const delta = {};
   for (const g of Object.keys(a)) { delta[g] = {}; for (const k of Object.keys(a[g])) delta[g][k] = a[g][k] - (b[g][k] || 0); }
@@ -174,7 +191,7 @@ json.dump({"atStop": stop, "beforeResume": before, "afterVerify": after, "rings"
           open(f"{sys.argv[1]}/srs-evidence.json", "w"), indent=2)
 EOF
 
-# Phase bounds: the load, the untimed prewrite and the timed replay (resume -> verify match).
+# Phase bounds: the load, the untimed prewrite and the timed replay (resume -> await-writes first match).
 python3 - "$RUN" "$RESUME_MS" "$MATCH_MS" <<'EOF'
 import json, sys
 run = sys.argv[1]
@@ -189,12 +206,16 @@ SRS_OK=$(python3 -c 'import json,sys; print(str(json.load(open(sys.argv[1]))["ok
 SECONDS_X=$(awk -v a="$RESUME_MS" -v b="$MATCH_MS" 'BEGIN { printf "%.3f", (b - a) / 1000 }')
 OPS=$(awk -v n="$BACKLOG" -v s="$SECONDS_X" 'BEGIN { printf "%.1f", n / s }')
 VERIFY=$([ "$RC" = 0 ] && echo PASS || echo FAIL)
+# The counter reached BACKLOG (await-writes passed) but the final state is wrong, e.g. replayed ops counted twice:
+# the timer end is then not the end of a correct replay, and the run fails.
+COUNTER_NOTE=$([ "$RC" = 0 ] && echo null || echo '"update counter reached the backlog size but verify failed; the timer end does not mark a correct replay"')
 cat > "$RUN/summary.json" <<EOF
 {"label": "$LABEL", "pipeline": "$PIPE", "sourceDb": "$SRC_DB", "targetDb": "$TGT_DB",
  "params": {"seed": $SEED, "initial": $INITIAL, "backlog": $BACKLOG, "insertRatio": $INSERT_RATIO,
    "updateFields": "$UPDATE_FIELDS", "writeConcern": "$WRITE_CONCERN", "journal": $JOURNAL},
  "resumeEpochMs": $RESUME_MS, "matchEpochMs": $MATCH_MS, "resumeToMatchSeconds": $SECONDS_X, "opsPerSecond": $OPS,
- "verify": "$VERIFY", "srsOk": $SRS_OK, "srsEvidence": "srs-evidence.json",
+ "timerEnd": "await-writes.json firstMatchEpochMs", "awaitWrites": $(cat "$RUN/await-writes.json"),
+ "verify": "$VERIFY", "verifyNote": $COUNTER_NOTE, "srsOk": $SRS_OK, "srsEvidence": "srs-evidence.json",
  "parallelism": {"status": "$PARALLELISM", "sink": $SINK_PARALLELISM, "sinkBatch": $SINK_BATCH, "source": $SOURCE_PARALLELISM},
  "targetWrites": $(cat "$RUN/target-writes.json")}
 EOF

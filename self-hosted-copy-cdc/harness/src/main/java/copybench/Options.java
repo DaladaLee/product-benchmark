@@ -12,13 +12,16 @@ final class Options {
                      [--db copybench] [--coll items] --seed S --initial N --backlog M
                      [--insert-ratio 0.5] [--update-fields small|full]
                      [--batch 1024 (prewrite 10000)] [--concurrency 4 (direct only)] [--write-concern majority] [--journal true]
-                     [--wait] [--timeout-s 600] [--poll-ms 1000] [--out result.json]""";
+                     [--out result.json]
+                   java -jar copybench.jar await-writes --uri <mongodb-uri> --expect-updates N --ready-file F
+                     [--timeout-s 600] [--poll-ms 100] [--out result.json]""";
 
     private static final Set<String> VALUED = Set.of("uri", "db", "coll", "seed", "initial", "backlog",
             "insert-ratio", "update-fields", "batch", "concurrency", "write-concern", "journal", "timeout-s",
-            "poll-ms", "out");
-    private static final Set<String> FLAGS = Set.of("wait");
-    static final Set<String> COMMANDS = Set.of("load", "prewrite", "direct", "verify");
+            "poll-ms", "out", "expect-updates", "ready-file");
+    private static final Set<String> AWAIT_ONLY = Set.of("expect-updates", "ready-file", "timeout-s", "poll-ms");
+    static final String AWAIT_WRITES = "await-writes";
+    static final Set<String> COMMANDS = Set.of("load", "prewrite", "direct", "verify", AWAIT_WRITES);
     // Equal to Tapstate's Copy sink defaults at revision 1b8c0e08 (BatchSpec.DEFAULT_MAX_RECORDS = 1024 and
     // ParallelismRequest.Kind.SINK(4)), so the default direct run is the configuration matched to Copy CDC.
     static final int DEFAULT_BATCH = 1024;
@@ -35,7 +38,8 @@ final class Options {
     final int concurrency;
     final String writeConcern;
     final boolean journal;
-    final boolean waitForMatch;
+    final long expectUpdates;
+    final String readyFile;
     final int timeoutSeconds;
     final int pollMillis;
     final String out;
@@ -51,22 +55,50 @@ final class Options {
                 throw new UsageException("unexpected argument: " + args[i]);
             }
             String name = args[i].substring(2);
-            String value;
-            if (FLAGS.contains(name)) {
-                value = "true";
-            } else if (VALUED.contains(name)) {
-                if (i + 1 >= args.length) {
-                    throw new UsageException("missing value for --" + name);
-                }
-                value = args[++i];
-            } else {
+            if (!VALUED.contains(name)) {
                 throw new UsageException("unknown option: --" + name);
             }
+            if (i + 1 >= args.length) {
+                throw new UsageException("missing value for --" + name);
+            }
+            String value = args[++i];
             if (v.put(name, value) != null) {
                 throw new UsageException("duplicate option: --" + name);
             }
         }
         uri = required(v, "uri");
+        out = v.get("out");
+        if (command.equals(AWAIT_WRITES)) {
+            for (String name : v.keySet()) {
+                if (!name.equals("uri") && !name.equals("out") && !AWAIT_ONLY.contains(name)) {
+                    throw new UsageException("--" + name + " does not apply to " + AWAIT_WRITES);
+                }
+            }
+            expectUpdates = parseLong(required(v, "expect-updates"), "expect-updates");
+            if (expectUpdates <= 0) {
+                throw new UsageException("--expect-updates must be positive: " + expectUpdates);
+            }
+            readyFile = required(v, "ready-file");
+            timeoutSeconds = positive(v.getOrDefault("timeout-s", "600"), "timeout-s");
+            pollMillis = positive(v.getOrDefault("poll-ms", "100"), "poll-ms");
+            db = "admin";
+            coll = "unused"; // Target opens a collection handle; await-writes only runs serverStatus
+            workload = null;
+            batch = 0;
+            concurrency = 0;
+            writeConcern = "majority";
+            journal = true;
+            return;
+        }
+        for (String name : AWAIT_ONLY) {
+            if (v.containsKey(name)) {
+                throw new UsageException("--" + name + " only applies to " + AWAIT_WRITES);
+            }
+        }
+        expectUpdates = 0;
+        readyFile = null;
+        timeoutSeconds = 0;
+        pollMillis = 0;
         db = v.getOrDefault("db", "copybench");
         coll = v.getOrDefault("coll", "items");
         String fields = v.getOrDefault("update-fields", "small");
@@ -93,13 +125,6 @@ final class Options {
             throw new UsageException("--journal must be true or false: " + j);
         }
         journal = Boolean.parseBoolean(j);
-        waitForMatch = v.containsKey("wait");
-        timeoutSeconds = positive(v.getOrDefault("timeout-s", "600"), "timeout-s");
-        pollMillis = positive(v.getOrDefault("poll-ms", "1000"), "poll-ms");
-        out = v.get("out");
-        if (waitForMatch && !command.equals("verify")) {
-            throw new UsageException("--wait only applies to verify");
-        }
     }
 
     private static String required(Map<String, String> v, String name) {
