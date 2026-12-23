@@ -11,8 +11,8 @@
 # Writes RESULTS (default ~/copybench/results/ENV_ID-A_LABEL-B_LABEL): steps.log, <label>/ run dirs with reset.log,
 # reset-<role>.json, sample-<role>.jsonl and sample-summary.txt, nodes/<role>/ (everything pulled from each node). Exits non-zero on the
 # first failed step; a run whose reset verification failed is never started.
-# Environment: SIZE (small or medium, default small; rig/params.env maps it to INITIAL / BACKLOG on the runtime);
-#   RESULTS; ARTIFACTS (default ~/copybench/artifacts, holds tapstate-1b8c0e08.tar.gz and
+# Environment: SIZE (small, medium or large, default small; rig/params.env maps it to INITIAL / BACKLOG on the runtime);
+#   COPYBENCH_JAVA_OPTS (passed to the runtime when set); RESULTS; ARTIFACTS (default ~/copybench/artifacts, holds tapstate-1b8c0e08.tar.gz and
 #   mongodb-connector.jar for a runtime that lacks them); JOB_TIMEOUT_S (default 1800) per run.
 set -eu
 ENV_ID=${1:?usage: run-on-cluster.sh ENV_ID A_LABEL B_LABEL}
@@ -23,7 +23,7 @@ RES=${RESULTS:-$HOME/copybench/results/$ENV_ID-$A-$B}
 ARTIFACTS=${ARTIFACTS:-$HOME/copybench/artifacts}
 JOB_TIMEOUT_S=${JOB_TIMEOUT_S:-1800}
 SIZE=${SIZE:-small}
-case $SIZE in small|medium) ;; *) echo "run-on-cluster: SIZE must be small or medium, got $SIZE" >&2; exit 2 ;; esac
+case $SIZE in small|medium|large) ;; *) echo "run-on-cluster: SIZE must be small, medium or large, got $SIZE" >&2; exit 2 ;; esac
 TAPSTATE_IMAGE=copybench/tapstate:1b8c0e08
 TAPSTATE_TARBALL=tapstate-1b8c0e08.tar.gz
 CONNECTOR_SHA256=7fbdbf1ef2965053c9c5e6d28c0c21c3aa2818938ab758b965cc278d61e0c7b4
@@ -98,6 +98,7 @@ export TAPSTATE_API=http://127.0.0.1:8080
 export TAPSTATE_CREDS=\$HOME/copybench/creds.json
 export OUT=\$HOME/copybench/runs
 export SIZE=$SIZE
+${COPYBENCH_JAVA_OPTS:+export COPYBENCH_JAVA_OPTS='$COPYBENCH_JAVA_OPTS'}
 ENVEOF
 EOF
 log "runtime prerequisites OK"

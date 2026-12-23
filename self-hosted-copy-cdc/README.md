@@ -158,7 +158,6 @@ verification runs afterwards, untimed, and fails the run if the target does not 
 | `tapstate/` | B: pipeline YAML (`pipeline/`), server image build and on-prem install. |
 | `rig/` | Harness scripts: shared parameters (`params.env`), one run per path, node reset, per-second sampling, the cluster runner and the results renderer. |
 | `docs/` | Method: what is timed and why. |
-| `results/` | Rendered result tables (`rig/fill_results.py` writes `results/<size>/README.md`). |
 
 ## Running
 
@@ -166,13 +165,15 @@ On the Bench Host, with a ready four-node bench Copy cluster and a built `harnes
 
 ```sh
 sh rig/run-on-cluster.sh <env-id> a_small_1 b_small_1
-python3 rig/fill_results.py --size small ~/copybench/results/<env-id>-a_small_1-b_small_1/{a_small_1,b_small_1}
+python3 rig/fill_results.py --size small --out-dir <dir> ~/copybench/results/<env-id>-a_small_1-b_small_1/{a_small_1,b_small_1}
 ```
 
-`SIZE=medium` selects the Medium workload; the default is Small. The steps are the campaign diagram above.
+`SIZE=medium` or `SIZE=large` selects a larger workload; the default is Small. `fill_results.py` writes the
+tables to `<dir>/<size>/README.md`. The steps are the campaign diagram above.
 Parameters are in [`rig/params.env`](rig/params.env).
 
 ## Status
 
-Harness and run scripts cover Small (30,000 initial documents, 30,000 backlog ops) and Medium (1,000,000 /
-1,000,000). No results are committed yet.
+Harness and run scripts cover Small (30,000 initial documents, 30,000 backlog ops), Medium (1,000,000 /
+1,000,000) and Large (10,000,000 / 5,000,000). This folder holds the harness only; result tables, the tested
+revision and their analysis are published separately.

@@ -46,7 +46,7 @@ duplicate or already-applied write fails the run. Exit codes: 0 pass, 1 failure,
 Documents are about 1 KB: `{_id, seq, group: 0..999, note: 32 hex, payload: 920 hex}`; every integer is Int64. Keys are unique
 random-looking signed 64-bit values. Initial documents have `seq` 0 and backlog op `i` writes `seq` `i + 1`, so `seq`
 only grows per key and the final `sum(seq)` is reached only once every op has landed. Direct keeps all encoded write
-models in memory, about 1 KB per op, so size the JVM heap (`-Xmx`) for large backlogs; prewrite holds one batch.
+models in memory, about 1 KB per op, so size the JVM heap for large backlogs (`COPYBENCH_JAVA_OPTS` in `rig/params.env`); prewrite holds one batch.
 
 ## Result JSON (`--out`)
 

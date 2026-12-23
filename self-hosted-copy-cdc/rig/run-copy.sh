@@ -13,14 +13,15 @@
 # Writes OUT/LABEL/{summary.json,srs-evidence.json,plan.json,target-writes.json,await-writes.json,verify.json,
 # phases.jsonl,...}; exits 1 when await-writes times out, verify fails, the SRS check (no SRS ring in the store) or the parallelism assertion fails.
 # Environment: SOURCE_URI, STORE_URI, TARGET_URI, TAPSTATE_API, TAPSTATE_CREDS, OUT, MONGOSH
-#   (see rig/params.env); COPYBENCH (default: java -jar <this repo>/harness/target/copybench.jar); PROFILE=1.
+#   (see rig/params.env); COPYBENCH (default: java $COPYBENCH_JAVA_OPTS -jar <this repo>/harness/target/copybench.jar);
+#   PROFILE=1.
 set -eu
 LABEL=${1:?usage: run-copy.sh LABEL}
 case $LABEL in *[!a-z0-9_]*) echo "run-copy: LABEL must match [a-z0-9_]+" >&2; exit 2 ;; esac
 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/params.env"
 JAR=$HERE/../harness/target/copybench.jar
-COPYBENCH=${COPYBENCH:-java -jar $JAR}
+COPYBENCH=${COPYBENCH:-java $COPYBENCH_JAVA_OPTS -jar $JAR}
 PROFILE=${PROFILE:-0}
 PIPE=copy_$LABEL SRC_ID=src_$LABEL TGT_ID=tgt_$LABEL SRC_DB=src_$LABEL TGT_DB=tgt_$LABEL
 RUN=$OUT/$LABEL

@@ -11,8 +11,7 @@
 # rig/run-on-cluster.sh.
 # Environment:
 #   TARGET_URI, OUT, MONGOSH  see rig/params.env
-#   COPYBENCH        copybench command (default: java -jar <this repo>/harness/target/copybench.jar);
-#                    add -Xmx for large backlogs
+#   COPYBENCH        copybench command (default: java $COPYBENCH_JAVA_OPTS -jar <this repo>/harness/target/copybench.jar)
 set -eu
 [ $# -eq 1 ] || { echo "usage: run-direct.sh LABEL" >&2; exit 2; }
 LABEL=$1
@@ -20,11 +19,11 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 set -a; . "$HERE/params.env"; set +a
 URI=$TARGET_URI
 JAR=$HERE/../harness/target/copybench.jar
-COPYBENCH=${COPYBENCH:-java -jar $JAR}
+COPYBENCH=${COPYBENCH:-java $COPYBENCH_JAVA_OPTS -jar $JAR}
 RUN=$OUT/$LABEL
 [ ! -e "$RUN" ] || { echo "run-direct: $RUN already exists" >&2; exit 2; }
 
-echo "run-direct: label=$LABEL variant=$VARIANT out=$RUN"
+echo "run-direct: label=$LABEL out=$RUN"
 echo "run-direct: SEED=$SEED INITIAL=$INITIAL BACKLOG=$BACKLOG INSERT_RATIO=$INSERT_RATIO UPDATE_FIELDS=$UPDATE_FIELDS"
 echo "run-direct: concurrency=DIRECT_CONCURRENCY=$DIRECT_CONCURRENCY batch=DIRECT_BATCH=$DIRECT_BATCH WRITE_CONCERN=$WRITE_CONCERN JOURNAL=$JOURNAL DB=$DB COLL=$COLL"
 
@@ -99,7 +98,6 @@ keys = ("SEED", "INITIAL", "BACKLOG", "INSERT_RATIO", "UPDATE_FIELDS", "SINK_PAR
 summary = {
     "label": e["LABEL"],
     "path": "direct",
-    "variant": e["VARIANT"],
     "params": {k: e[k] for k in keys},
     "harness": {"gitRevision": e["REV"] or None, "gitDirty": bool(e["DIRTY"]) if e["REV"] else None,
                 "jarSha256": e["JAR_SHA"]},
