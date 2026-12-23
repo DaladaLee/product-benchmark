@@ -10,6 +10,8 @@ Path: a run with summary.path == "direct" is "A direct"; any other run is "B Cop
 Clean state: reset-*.json files in the run dir holding the last JSON line of reset-db-node.sh or, after a
 reinstall, reset-runtime.sh (all "ok": true).
 A run is valid when verify passed and clean state is verified; invalid runs are listed with the reason.
+B rows split the timed seconds into start->ready, ready->resume and resume->last write and, from srs-timeline.jsonl,
+give when the SRS rings and when the target first reached the backlog size, all relative to the server start.
 """
 import argparse
 import glob
@@ -23,6 +25,8 @@ from sample_summary import pct, read_jsonl  # noqa: E402
 
 DIRECT, COPY = "A direct", "B Copy"
 PATHS = (DIRECT, COPY)
+# B's timed seconds, split at the server ready and the resume call (summary.json, milliseconds).
+PARTS = {"startToReadyMs": "start→ready", "readyToResumeMs": "ready→resume", "resumeToMatchMs": "resume→last write"}
 
 
 def load(path):
@@ -69,6 +73,32 @@ def cpu(run, phase):
     return "<br>".join(cells)
 
 
+def timeline(run, s):
+    """Seconds from server start to the first poll where the rings had appended BACKLOG sequences (summed over
+    rings, counted from the first poll, which precedes the server start) and where the target had BACKLOG update
+    statements; None when the run has no timeline, "not reached" when a threshold was never met."""
+    path = os.path.join(run, "srs-timeline.jsonl")
+    if not os.path.exists(path):
+        return None
+    lines = read_jsonl(path)
+    if not lines:
+        raise SystemExit(f"{path}: empty")
+    backlog, start, base = s["params"]["backlog"], s["startEpochMs"], lines[0]["rings"]
+    if not base:
+        raise SystemExit(f"{path}: first poll holds no SRS ring")
+
+    def first(cond):
+        t = next((x["t"] for x in lines if cond(x)), None)
+        return "not reached" if t is None else (t - start) / 1000
+
+    def appended(x):
+        if x["rings"].keys() != base.keys():
+            raise SystemExit(f"{path}: ring set changed at t={x['t']}: {sorted(x['rings'])} vs {sorted(base)}")
+        return sum(x["rings"][k] - base[k] for k in base)
+
+    return {"rings": first(lambda x: appended(x) >= backlog), "target": first(lambda x: x["targetUpdates"] >= backlog)}
+
+
 def parse(run):
     s = load(os.path.join(run, "summary.json"))
     reset = clean_state(run)
@@ -78,7 +108,8 @@ def parse(run):
         writes = {"insertCmds": tw["commands"]["insert"], "updateStmts": tw["opcounters"]["update"],
                   "updateCmds": tw["commands"]["update"]}
         row = {"path": DIRECT, "seconds": d["elapsedSeconds"], "ops": d["opsPerSecond"],
-               "verify": s["verify"]["passed"], "srs": "n/a", "parallelism": "n/a", "phase": "direct"}
+               "verify": s["verify"]["passed"], "srs": "n/a", "parallelism": "n/a", "phase": "direct",
+               "parts": None, "timeline": None}
     else:
         tw = s.get("targetWrites") or load_opt(run, "target-writes.json")
         writes = tw and {"insertCmds": tw["commands"]["insert"], "updateStmts": tw["opcounters"]["update"],
@@ -91,7 +122,8 @@ def parse(run):
             srs = ("yes" if ev["ok"] else "no") + (f", ring advanced during prewrite: {', '.join(adv)}" if adv else "")
         par = (s.get("parallelism") or {}).get("status", "missing")
         row = {"path": COPY, "seconds": s["startToMatchSeconds"], "ops": s["opsPerSecond"],
-               "verify": s["verify"] == "PASS", "srs": srs, "parallelism": par, "phase": "replay"}
+               "verify": s["verify"] == "PASS", "srs": srs, "parallelism": par, "phase": "replay",
+               "parts": {k: s[k] / 1000 for k in PARTS}, "timeline": timeline(run, s)}
     if writes:
         cmds = writes["updateCmds"]
         writes["perCmd"] = f"{writes['updateStmts'] / cmds:.0f}" if cmds else "-"
@@ -108,13 +140,20 @@ def spread(values, fmt):
 
 def render(size, rows):
     out = [f"# Results: {size}", "", "## Runs", "",
-           "| Path | Label | Seconds | Ops/s | Verify | Insert cmds | Update stmts | Update cmds | Stmts/cmd "
-           "| SRS verified | Parallelism | CPU p50/p95 in vCPUs (peak RSS), timed phase | Clean state |",
-           "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
+           "| Path | Label | Seconds | " + " | ".join(f"B {v} s" for v in PARTS.values())
+           + " | B rings at backlog s | B target at backlog s | Ops/s | Verify | Insert cmds | Update stmts "
+           "| Update cmds | Stmts/cmd | SRS verified | Parallelism | CPU p50/p95 in vCPUs (peak RSS), timed phase "
+           "| Clean state |",
+           "|" + " --- |" * 18]
+    sec = lambda v: f"{v:.3f}" if isinstance(v, float) else v  # noqa: E731
     for r in rows:
         w = r["writes"] or {}
         cs = {None: "no", True: "yes", False: "failed"}[r["reset"]]
-        out.append(f"| {r['path']} | {r['label']} | {r['seconds']:.3f} | {r['ops']:.1f} | "
+        parts = " | ".join(f"{r['parts'][k]:.3f}" if r["parts"] else "n/a" for k in PARTS)
+        tl = r["timeline"]
+        tl = (f"{sec(tl['rings'])} | {sec(tl['target'])}" if tl
+              else "n/a | n/a" if r["path"] == DIRECT else "no timeline | no timeline")
+        out.append(f"| {r['path']} | {r['label']} | {r['seconds']:.3f} | {parts} | {tl} | {r['ops']:.1f} | "
                    f"{'pass' if r['verify'] else 'FAIL'} | {w.get('insertCmds', 'missing')} | "
                    f"{w.get('updateStmts', 'missing')} | {w.get('updateCmds', 'missing')} | {w.get('perCmd', 'missing')} | "
                    f"{r['srs']} | {r['parallelism']} | {r['cpu'] or 'no samples'} | {cs} |")
@@ -125,6 +164,9 @@ def render(size, rows):
     cell = lambda p, k, fmt: spread([r[k] for r in valid[p]], fmt) if valid[p] else "n/a"  # noqa: E731
     out.append("| Valid runs | " + " | ".join(str(len(valid[p])) for p in PATHS) + " |")
     out.append("| Seconds, median (min–max) | " + " | ".join(cell(p, "seconds", "{:.3f}") for p in PATHS) + " |")
+    for k, name in PARTS.items():
+        out.append(f"| B {name} seconds, median (min–max) | n/a | "
+                   + (spread([r["parts"][k] for r in valid[COPY]], "{:.3f}") if valid[COPY] else "n/a") + " |")
     out.append("| Ops/s, median (min–max) | " + " | ".join(cell(p, "ops", "{:.1f}") for p in PATHS) + " |")
     share = (f"{100 * statistics.median([r['ops'] for r in valid[COPY]]) / direct_ops:.1f}"
              if direct_ops and valid[COPY] else "n/a")
