@@ -6,8 +6,18 @@ half `$set` updates) to the same target state, and only the replay is timed. See
 
 ## A and B
 
-**A: direct writer.** One standalone Java process writes the backlog straight to the target. The write path is
-[`Replay.java`](harness/src/main/java/copybench/Replay.java):
+**A: direct writer.** One standalone Java process writes the backlog straight to the target. Its write path mirrors
+the MongoDB sink that B uses (the `MongodbWriter` of `tapdata-connectors`, which Tapstate runs in upsert mode), so
+that A is the same writer minus capture, SRS and the pipeline:
+
+- Every operation, insert or update, becomes `updateOne({_id: k}, {$set: <full document>}, {upsert: true})`. With
+  `upsert: true` MongoDB inserts the document when no `_id: k` exists and updates it otherwise. Copy writes this
+  way so that a replayed event leaves the same result (its delivery is at-least-once); a side effect is that a
+  batch holds a single operation type, so it travels as one `update` command.
+- Four workers split the operations by key, so each key's operations stay in order, and each sends ordered bulk
+  writes of up to 1024 operations.
+
+The write path is [`Replay.java`](harness/src/main/java/copybench/Replay.java):
 
 ```sh
 java -jar harness/target/copybench.jar direct --uri "$TARGET_URI" --db copybench --coll items \
@@ -38,23 +48,103 @@ parallelism and batch equal these values.
 **Deliberately not aligned:** how full Copy's batches actually get. A always sends full 1024-op batches; how many
 operations Copy puts into each target command is part of Copy's efficiency and therefore part of the measured gap.
 
-## Hosts and data flow
+## How a run works
+
+Five hosts take part. The Bench Host only ships scripts, starts them and pulls results; every script runs on the
+node it acts on, and every node writes its measurements to a local file.
+
+| Host | Runs |
+| --- | --- |
+| Bench Host | `rig/run-small-on-cluster.sh`: ships scripts, triggers each step, pulls results |
+| runtime | `rig/run-direct.sh` (A), `rig/run-copy.sh` (B), the Tapstate server, `copybench` |
+| source, store, target | one MongoDB each; `rig/reset-db-node.sh` |
+| all four nodes | `rig/sample-node-start.sh`: CPU and memory once per second into a local file |
+
+### Campaign (Bench Host)
 
 ```mermaid
-flowchart LR
-  subgraph runtime[runtime node]
-    CB[copybench]
-    TS[Tapstate server]
-  end
-  SRC[(source mongod)]
-  STORE[(store mongod: SRS + state)]
-  TGT[(target mongod)]
-  CB -- "A: direct replay (timed)" --> TGT
-  CB -- "B: load + prewrite (untimed)" --> SRC
-  SRC -- "B: change stream" --> TS
-  TS <-- "B: SRS ring" --> STORE
-  TS -- "B: upserts (timed until verify matches)" --> TGT
+sequenceDiagram
+  participant BH as Bench Host
+  participant RT as runtime
+  participant DB as source / store / target
+  BH->>RT: ship self-hosted-copy-cdc/
+  BH->>DB: ship self-hosted-copy-cdc/
+  BH->>DB: reset-db-node.sh (wipe data dir, re-init replica set, drop OS cache)
+  BH->>RT: reset-runtime.sh (remove Tapstate, drop OS cache)
+  Note over BH,DB: each reset writes a verification, saved as reset-ROLE.json
+  BH->>RT: sample-node-start.sh
+  BH->>DB: sample-node-start.sh
+  BH->>RT: run-direct.sh (A), then poll its exit code every 10 s
+  BH->>DB: reset again
+  BH->>RT: reset-runtime.sh install (fresh Tapstate)
+  BH->>RT: run-copy.sh (B), then poll its exit code every 10 s
+  BH->>RT: sample-node-stop.sh
+  BH->>DB: sample-node-stop.sh
+  BH->>RT: pull run dirs and samples
+  BH->>DB: pull samples
 ```
+
+### A: direct writer (on runtime)
+
+```mermaid
+sequenceDiagram
+  participant S as run-direct.sh
+  participant C as copybench (JVM)
+  participant T as target mongod
+  S->>C: load
+  C->>T: insert initial documents
+  S->>T: read write counters (before)
+  S->>C: direct
+  C->>C: build every write model, open and ping 4 connections
+  rect rgb(255, 235, 200)
+    Note over C,T: timed (monotonic clock inside copybench)
+    C->>T: 4 workers: ordered bulk writes of $set upserts, up to 1024 per request
+    T-->>C: acknowledged (w: majority, j: true)
+    Note over C: timer stops at the last acknowledgement of the last worker
+  end
+  S->>T: read write counters (after)
+  S->>C: verify (count, sum(seq), 1000 sampled documents)
+```
+
+### B: Tapstate Copy (on runtime)
+
+```mermaid
+sequenceDiagram
+  participant S as run-copy.sh
+  participant C as copybench (JVM)
+  participant TS as Tapstate
+  participant SRC as source mongod
+  participant ST as store mongod
+  participant T as target mongod
+  S->>C: load
+  C->>SRC: insert initial documents
+  S->>TS: apply tapstate/pipeline/*.tap.yml, start
+  TS->>T: snapshot initial documents
+  S->>T: poll until count = initial
+  S->>TS: read the resolved plan, assert parallelism and batch
+  S->>TS: stop, keeping state
+  S->>C: prewrite
+  C->>SRC: backlog of inserts and partial $set updates
+  S->>ST: read SRS ring bounds (stop, before resume)
+  S->>T: read write counters (before)
+  rect rgb(255, 235, 200)
+    Note over S,T: timed (wall clock in run-copy.sh)
+    Note over S: timer starts just before the resume call
+    S->>TS: start (resume)
+    SRC->>TS: change stream
+    TS->>ST: append to the SRS ring
+    TS->>T: ordered bulk writes of $set upserts
+    S->>C: verify --wait
+    C->>T: poll count and sum(seq) every 500 ms
+    Note over S: timer stops when verify reports the final state
+  end
+  S->>T: read write counters (after)
+  S->>ST: read SRS ring bounds (after)
+```
+
+A times inside the writer, from the first request to the last acknowledgement. B has no single writer to time from
+the outside, so its timer runs from the resume call until the target holds the final state; it includes the pipeline
+restart and up to one 500 ms poll interval.
 
 ## Layout
 
@@ -75,9 +165,7 @@ sh rig/run-small-on-cluster.sh <env-id> a_small_1 b_small_1
 python3 rig/fill_results.py --size small ~/copybench/results/<env-id>-a_small_1-b_small_1/{a_small_1,b_small_1}
 ```
 
-The runner resets all nodes before each path, runs A (`rig/run-direct.sh`) and B (`rig/run-copy.sh`) on the
-runtime node, samples every node once per second and pulls the run directories back. Parameters are in
-[`rig/params.env`](rig/params.env).
+The steps are the campaign diagram above. Parameters are in [`rig/params.env`](rig/params.env).
 
 ## Status
 
