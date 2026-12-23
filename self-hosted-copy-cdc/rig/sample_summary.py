@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Summarize the JSON lines written by sample-run.sh.
+"""Summarize the JSON lines written by sample-host.sh (sample-<role>.jsonl).
 
 Usage: python3 sample_summary.py OUT_DIR [phases.jsonl]
 

@@ -6,11 +6,11 @@
 # rig/params.env, shared with the Copy path; override a value with an environment variable.
 #   SOURCE_URI=... STORE_URI=... TARGET_URI='mongodb://10.0.0.4:27017/?replicaSet=rs-target' \
 #     sh rig/run-direct.sh direct-small-1
-# Writes OUT/LABEL/: load.json direct.json verify.json phases.jsonl opcounters.json summary.json and, with
-# HOSTS, sample-*.jsonl and sample-summary.txt. Exits non-zero when the target is unreachable, a step
-# fails, the sampler dies or verify fails.
+# Writes OUT/LABEL/: load.json direct.json verify.json phases.jsonl opcounters.json summary.json. Exits non-zero when
+# the target is unreachable, a step fails or verify fails. Per-second samples are taken node-locally by
+# rig/run-small-on-cluster.sh.
 # Environment:
-#   TARGET_URI, OUT, HOSTS, SSH_OPTS, MONGOSH  see rig/params.env
+#   TARGET_URI, OUT, MONGOSH  see rig/params.env
 #   COPYBENCH        copybench command (default: java -jar <this repo>/harness/target/copybench.jar);
 #                    add -Xmx for large backlogs
 set -eu
@@ -56,42 +56,12 @@ mongo "${URI}${sep}serverSelectionTimeoutMS=10000" 'return db.adminCommand({ping
   echo "run-direct: target not reachable at the given URI; nothing was written to it" >&2; exit 1; }
 mkdir -p "$RUN"
 
-SAMPLER=""
-STOP=$RUN/sampler.stop
-cleanup() {
-  [ -n "$SAMPLER" ] || return 0
-  touch "$STOP"; kill "$SAMPLER" 2>/dev/null || true; wait "$SAMPLER" 2>/dev/null || true
-}
-trap cleanup EXIT
-trap 'exit 1' INT TERM
-
-if [ -n "${HOSTS:-}" ]; then
-  sh "$HERE/sample-run.sh" "$RUN" "$STOP" 2> "$RUN/sample-run.log" &
-  SAMPLER=$!
-  # sample-run.sh logs "sampling" once every role has printed its first line (bounded at 15 s).
-  until grep -q '^sample-run: sampling' "$RUN/sample-run.log"; do
-    kill -0 "$SAMPLER" 2>/dev/null || { cat "$RUN/sample-run.log" >&2; SAMPLER=""; exit 1; }
-    sleep 1
-  done
-  echo "run-direct: sampler started for: $HOSTS"
-else
-  echo "run-direct: HOSTS not set, skipping per-second sampling"
-fi
-
 # shellcheck disable=SC2086
 $COPYBENCH load $WORKLOAD --out "$RUN/load.json"
 COUNTERS_BEFORE=$(mongo "$URI" "$COUNTERS")
 # shellcheck disable=SC2086
 $COPYBENCH direct $WORKLOAD --concurrency "$DIRECT_CONCURRENCY" --batch "$DIRECT_BATCH" --out "$RUN/direct.json"
 COUNTERS_AFTER=$(mongo "$URI" "$COUNTERS")
-
-if [ -n "$SAMPLER" ]; then
-  touch "$STOP"
-  # Non-zero when a sampler died during the run, which leaves the samples incomplete.
-  wait "$SAMPLER" || { SAMPLER=""; cat "$RUN/sample-run.log" >&2; exit 1; }
-  SAMPLER=""
-  rm -f "$STOP"
-fi
 
 VERIFY_RC=0
 # shellcheck disable=SC2086
@@ -107,12 +77,6 @@ with open(f"{run}/phases.jsonl", "w") as f:
         f.write(json.dumps({"phase": phase, "start": r["startEpochMs"], "end": r["endEpochMs"]}) + "\n")
 EOF
 
-SAMPLE_SUMMARY=""
-if [ -n "${HOSTS:-}" ]; then
-  python3 "$HERE/sample_summary.py" "$RUN" "$RUN/phases.jsonl" > "$RUN/sample-summary.txt"
-  SAMPLE_SUMMARY=sample-summary.txt
-fi
-
 if REV=$(git -C "$HERE/../harness" rev-parse --short HEAD 2>/dev/null); then
   DIRTY=$(git -C "$HERE/../harness" status --porcelain -- . | head -n 1)
 else
@@ -121,7 +85,7 @@ fi
 JAR_SHA=$(sha256sum "$JAR" | cut -d' ' -f1)
 
 COUNTERS_BEFORE=$COUNTERS_BEFORE COUNTERS_AFTER=$COUNTERS_AFTER REV=$REV DIRTY=$DIRTY JAR_SHA=$JAR_SHA \
-  LABEL=$LABEL VERIFY_RC=$VERIFY_RC SAMPLE_SUMMARY=$SAMPLE_SUMMARY python3 - "$RUN" <<'EOF'
+  LABEL=$LABEL VERIFY_RC=$VERIFY_RC python3 - "$RUN" <<'EOF'
 import json, os, sys
 run, e = sys.argv[1], os.environ
 before, after = json.loads(e["COUNTERS_BEFORE"]), json.loads(e["COUNTERS_AFTER"])
@@ -148,7 +112,6 @@ summary = {
                "observed": verify and verify["observed"], "expected": verify and verify["expected"]},
     "targetCountersDelta": {"opcounters": {k: delta["opcounters"][k] for k in ("insert", "update", "command")},
                             "commands": delta["commands"], "file": "opcounters.json"},
-    "samplerSummary": e["SAMPLE_SUMMARY"] or None,
 }
 with open(f"{run}/summary.json", "w") as f:
     json.dump(summary, f, indent=2)

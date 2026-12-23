@@ -2,8 +2,7 @@
 # sample-host.sh ROLE [INTERVAL_S]: every INTERVAL_S (default 1) print one JSON line with this host's CPU %
 # (100 = whole machine) and, for every mongod and java process, CPU % (100 = one vCPU), RSS (VmRSS) and
 # peak RSS (VmHWM), all read from /proc; read-only. The first line is {"t","role","vcpus","clk_tck"}.
-# Runs until killed or its stdout closes. Started by sample-run.sh, locally or as
-#   ssh HOST sh -s -- ROLE 1 < sample-host.sh
+# Runs until killed or its stdout closes. Started on each node by sample-node-start.sh.
 set -eu
 ROLE=$1; INTERVAL=${2:-1}
 # NUL-to-newline for /proc/<pid>/cmdline, run by awk through sh -c; passed via ENVIRON because awk -v

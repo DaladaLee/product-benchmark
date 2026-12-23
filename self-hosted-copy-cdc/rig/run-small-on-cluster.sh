@@ -94,7 +94,6 @@ export TARGET_URI='$TARGET_URI'
 export TAPSTATE_API=http://127.0.0.1:8080
 export TAPSTATE_CREDS=\$HOME/copybench/creds.json
 export OUT=\$HOME/copybench/runs
-export HOSTS=
 ENVEOF
 EOF
 log "runtime prerequisites OK"

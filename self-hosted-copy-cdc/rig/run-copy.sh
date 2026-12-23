@@ -4,12 +4,12 @@
 # The pipeline is copy_LABEL, the source db src_LABEL and the target db tgt_LABEL, so reruns need no reinstall.
 # Steps: load source -> connections + Copy pipeline (tapstate/pipeline/*.tap.yml) -> start -> target count == INITIAL
 #   -> stop retaining state -> prewrite BACKLOG -> resume (timer starts) -> verify --wait (timer stops).
-# Evidence: per-second samples (with HOSTS), the store's SRS ring bounds at stop / before resume / after verify,
+# Evidence: the store's SRS ring bounds at stop / before resume / after verify,
 # the target mongod's write counters around the replay, the resolved plan parallelism and, with PROFILE=1, a
 # profile of the target db.
 # Writes OUT/LABEL/{summary.json,srs-evidence.json,plan.json,target-writes.json,verify.json,phases.jsonl,...};
 # exits 1 when verify, the SRS check (no SRS ring in the store) or the parallelism assertion fails.
-# Environment: SOURCE_URI, STORE_URI, TARGET_URI, TAPSTATE_API, TAPSTATE_CREDS, OUT, MONGOSH, HOSTS, SSH_OPTS
+# Environment: SOURCE_URI, STORE_URI, TARGET_URI, TAPSTATE_API, TAPSTATE_CREDS, OUT, MONGOSH
 #   (see rig/params.env); COPYBENCH (default: java -jar <this repo>/harness/target/copybench.jar); PROFILE=1.
 set -eu
 LABEL=${1:?usage: run-copy.sh LABEL}
@@ -66,15 +66,6 @@ SRS_BOUNDS='const r = {};
   }
   return r;'
 srs_bounds() { mongo "$STORE_URI" "$SRS_BOUNDS"; }
-
-SAMPLER=""
-STOP=$RUN/sampler.stop
-cleanup() {
-  [ -n "$SAMPLER" ] || return 0
-  touch "$STOP"; kill "$SAMPLER" 2>/dev/null || true; wait "$SAMPLER" 2>/dev/null || true
-}
-trap cleanup EXIT
-trap 'exit 1' INT TERM
 
 TOKEN=$(curl -sSf -H 'Content-Type: application/json' --data-binary @"$TAPSTATE_CREDS" "$TAPSTATE_API/auth/login" \
   | sed -n 's/.*"token" *: *"\([^"]*\)".*/\1/p')
@@ -134,19 +125,6 @@ wait_for "pipeline STOPPED" 'api GET "/api/pipelines/$PIPE/status" | grep -q "\"
 SRS_AT_STOP=$(srs_bounds)
 copybench prewrite "$SRC_URI" "$SRC_DB" prewrite.json
 
-if [ -n "$HOSTS" ]; then
-  HOSTS=$HOSTS SSH_OPTS=$SSH_OPTS sh "$HERE/sample-run.sh" "$RUN" "$STOP" 2> "$RUN/sample-run.log" &
-  SAMPLER=$!
-  # sample-run.sh logs "sampling" once every role has printed its first line (bounded at 15 s).
-  until grep -q '^sample-run: sampling' "$RUN/sample-run.log"; do
-    kill -0 "$SAMPLER" 2>/dev/null || { cat "$RUN/sample-run.log" >&2; SAMPLER=""; exit 1; }
-    sleep 1
-  done
-  echo "run-copy: sampler started for: $HOSTS"
-else
-  echo "run-copy: HOSTS not set, skipping per-second sampling"
-fi
-
 # Target-side evidence: statements (opcounters), commands and documents; PROFILE=1 also profiles the target db.
 COUNTERS='const s = db.adminCommand({serverStatus: 1}); const c = {};
   for (const n of ["insert", "update", "delete", "bulkWrite"]) { const m = s.metrics.commands[n]; c[n] = m ? Number(m.total) : 0; }
@@ -166,14 +144,6 @@ RC=0
 copybench verify "$TGT_URI" "$TGT_DB" verify.json --wait --timeout-s "$TIMEOUT_S" --poll-ms "$POLL_MS" || RC=$?
 MATCH_MS=$(now_ms)
 SRS_AFTER_VERIFY=$(srs_bounds)
-
-if [ -n "$SAMPLER" ]; then
-  touch "$STOP"
-  # Non-zero when a sampler died during the run, which leaves the samples incomplete.
-  wait "$SAMPLER" || { SAMPLER=""; cat "$RUN/sample-run.log" >&2; exit 1; }
-  SAMPLER=""
-  rm -f "$STOP"
-fi
 
 mongo "$TARGET_URI" "const b = $BEFORE; const a = (() => { $COUNTERS })(); const delta = {};
   for (const g of Object.keys(a)) { delta[g] = {}; for (const k of Object.keys(a[g])) delta[g][k] = a[g][k] - (b[g][k] || 0); }
@@ -214,11 +184,6 @@ with open(f"{run}/phases.jsonl", "w") as f:
         f.write(json.dumps({"phase": phase, "start": r["startEpochMs"], "end": r["endEpochMs"]}) + "\n")
     f.write(json.dumps({"phase": "replay", "start": int(sys.argv[2]), "end": int(sys.argv[3])}) + "\n")
 EOF
-SAMPLE_SUMMARY=null
-if [ -n "$HOSTS" ]; then
-  python3 "$HERE/sample_summary.py" "$RUN" "$RUN/phases.jsonl" > "$RUN/sample-summary.txt"
-  SAMPLE_SUMMARY='"sample-summary.txt"'
-fi
 SRS_OK=$(python3 -c 'import json,sys; print(str(json.load(open(sys.argv[1]))["ok"]).lower())' "$RUN/srs-evidence.json")
 
 SECONDS_X=$(awk -v a="$RESUME_MS" -v b="$MATCH_MS" 'BEGIN { printf "%.3f", (b - a) / 1000 }')
@@ -231,7 +196,7 @@ cat > "$RUN/summary.json" <<EOF
  "resumeEpochMs": $RESUME_MS, "matchEpochMs": $MATCH_MS, "resumeToMatchSeconds": $SECONDS_X, "opsPerSecond": $OPS,
  "verify": "$VERIFY", "srsOk": $SRS_OK, "srsEvidence": "srs-evidence.json",
  "parallelism": {"status": "$PARALLELISM", "sink": $SINK_PARALLELISM, "sinkBatch": $SINK_BATCH, "source": $SOURCE_PARALLELISM},
- "samplerSummary": $SAMPLE_SUMMARY, "targetWrites": $(cat "$RUN/target-writes.json")}
+ "targetWrites": $(cat "$RUN/target-writes.json")}
 EOF
 cat "$RUN/summary.json"
 [ "$VERIFY" = PASS ] || exit 1
