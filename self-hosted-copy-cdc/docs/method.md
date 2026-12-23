@@ -1,36 +1,56 @@
 # Method
 
-The A/B framing, what is aligned and the folder layout are in [../README.md](../README.md). This page covers what is
-timed and how a run is checked.
+How the data is generated, what each path does, how it is timed and why. The A/B framing and the folder layout are
+in [../README.md](../README.md).
 
-## What each path does
+## Workload
 
-Both paths start from the same target state (the initial documents) and replay the same backlog, generated from one
-seed. Only the replay is timed.
+`copybench` derives everything from one seed, so A and B replay exactly the same operations. Each run records the
+trace's SHA-256 (`traceSha256`) to prove it.
 
-| Path | Setup (not timed) | Timed |
-| --- | --- | --- |
-| A, direct write | Load the initial documents straight into the target. | `copybench direct` writes the backlog to the target as ordered full-document `$set` upserts. |
-| B, Copy with SRS | Load the initial documents into the source; Copy snapshots them to the target. Stop Copy, then write the backlog to the source (prewrite, ordered client-level `bulkWrite`). | Resume Copy until `await-writes` sees the target's update counter grown by the backlog size. |
+| Choice | Why |
+| --- | --- |
+| Initial documents, then a backlog of operations | Copy is measured catching up on a fixed backlog, not on a live trickle. |
+| Sizes: Small 30k + 30k, Medium 1M + 1M, Large 10M + 5M | Small checks the flow; Medium is the main comparison; Large shows scaling. |
+| `_id` is a random-looking signed 64-bit integer (a bijection of the document index) | Writes spread over the whole `_id` index like real keys instead of appending at one end; keys are unique without keeping a key set in memory. |
+| Each backlog op is an insert with probability 0.5, otherwise an update; inserts and updates interleave randomly | A realistic mixed change stream rather than separate insert and update phases. |
+| An update picks a document uniformly among all that exist at that point, including ones inserted earlier in the backlog | About a third of the documents change, and about 6% change more than once, so the order of changes per key matters and is checked. |
+| A document is about 1 KB: `_id`, `seq`, `group`, `note`, a random hex `payload` | The agreed document size. `seq` is the number of the last op that touched the document, which makes the final state checkable. |
+| A source update sets only `seq` and `note` (`$set`) | A normal partial update; the change stream carries the full document to Copy (pre/post images enabled). |
+| Every integer is Int64 | Tapstate writes integers as Int64, so both paths end with identical BSON and the check can compare types strictly. |
+| Only the `_id` index; `w: majority, j: true` | The agreed indexes and durability, identical on both paths. |
 
-For Small: 30,000 initial documents and a backlog of 30,000 operations (about half inserts of new documents, half
-`$set` updates of existing ones, randomly interleaved). Every integer field is Int64 on both paths. Both paths must
-end with the same target state, which the final verification checks.
+## Procedure
 
-Every poll inside a timed phase is O(1) in data size. B's timer end is `copybench await-writes`: one `serverStatus`
-every 100 ms (`POLL_MS`), stopping at the first poll where `opcounters.update` minus a baseline taken before the
-resume reaches the backlog size (on B each backlog op is one update statement on the target). The full `verify`
-(count, `sum(seq)`, sampled documents) scans the collection, so it runs only after the timer and fails the run on a
-mismatch; `summary.json` notes when the counter was reached but the state is wrong. Limits: the counter covers the
-whole target mongod, so nothing else may update it during the run, and an extra update (a replayed op counted twice)
-ends the timer early, which only the untimed verification detects. The untimed snapshot wait uses
-`estimatedDocumentCount` (collection metadata), not a counting scan.
+Every run starts from a clean cluster: each MongoDB node's data directory is wiped and its replica set re-initialized,
+Tapstate is reinstalled, and the OS page cache is dropped. Each node's reset check is saved with the run.
 
-## Run scripts
+**A, direct write.** Load the initial documents into the target. `copybench direct` builds every request in memory,
+opens its connections, then replays the backlog to the target. Only the replay is timed.
 
-`rig/run-direct.sh LABEL` (A) and `rig/run-copy.sh LABEL` (B) take only a label; workload, writer shape, durability
-and endpoints (`SOURCE_URI`, `STORE_URI`, `TARGET_URI`) come from `rig/params.env`, shared by both. Each writes
-`summary.json`, the target's write counters around the replay and `phases.jsonl` (phase bounds for the per-second
-samples). B also records the resolved plan parallelism (`plan.json`, asserted against `params.env`) and the store's
-SRS ring bounds (`srs-evidence.json`). Before each path `rig/run-on-cluster.sh` resets every MongoDB node and
-the Tapstate server and saves the reset verification next to the run.
+**B, Copy with SRS.**
+
+1. Load the initial documents into the source.
+2. Apply the pipeline ([`../tapstate/pipeline/copy.tap.yml`](../tapstate/pipeline/copy.tap.yml), `srs: true`) and
+   start it. Copy snapshots the source into the target and switches to change capture. When the target holds every
+   initial document, the pipeline has its state: target data, source resume token and SRS ring.
+3. Stop the pipeline and keep that state.
+4. Write the backlog to the source. This builds the lag that Copy must replay. Writing it while the pipeline is stopped
+   makes the backlog fixed and independent of how fast the source can be written.
+5. Resume the same pipeline. Only the time from the resume to the last write reaching the target is measured.
+
+## Timing
+
+**A** times inside the writer with a monotonic clock: from the first request to the last acknowledgement.
+
+**B** has no single writer to time, so `rig/run-copy.sh` takes the wall clock just before the resume call. The timer
+stops at the first 100 ms poll where the target's `serverStatus` `opcounters.update` has grown by the backlog size,
+because each backlog op reaches the target as one update statement. The counter is counted when the statement runs,
+a few milliseconds before its journaled acknowledgement.
+
+**Every poll during a timed phase is O(1).** It reads counters and never scans data. The full check runs only after
+the timer, and it fails the run on any mismatch. That check compares document count, `sum(seq)` and 1,000 sampled
+documents field by field.
+
+The counter covers the whole target mongod, so nothing else may update the target during a run. A replayed op that is
+counted twice would end the timer early; only the full check would catch it.

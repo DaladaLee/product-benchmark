@@ -2,7 +2,7 @@
 
 How much slower is Tapstate Copy at replaying a CDC backlog into MongoDB than a plain Java client writing the same
 operations to the same target? This folder is an A/B test: both sides apply the same seeded backlog (half inserts,
-half `$set` updates) to the same target state, and only the replay is timed. See [docs/method.md](docs/method.md).
+half `$set` updates) to the same target state, and only the replay is timed. How the data is generated, how each path is driven and timed, and why: [docs/method.md](docs/method.md).
 
 ## A and B
 
