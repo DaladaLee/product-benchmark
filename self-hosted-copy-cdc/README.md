@@ -55,7 +55,7 @@ node it acts on, and every node writes its measurements to a local file.
 
 | Host | Runs |
 | --- | --- |
-| Bench Host | `rig/run-small-on-cluster.sh`: ships scripts, triggers each step, pulls results |
+| Bench Host | `rig/run-on-cluster.sh`: ships scripts, triggers each step, pulls results |
 | runtime | `rig/run-direct.sh` (A), `rig/run-copy.sh` (B), the Tapstate server, `copybench` |
 | source, store, target | one MongoDB each; `rig/reset-db-node.sh` |
 | all four nodes | `rig/sample-node-start.sh`: CPU and memory once per second into a local file |
@@ -165,13 +165,14 @@ verification runs afterwards, untimed, and fails the run if the target does not 
 On the Bench Host, with a ready four-node bench Copy cluster and a built `harness/target/copybench.jar`:
 
 ```sh
-sh rig/run-small-on-cluster.sh <env-id> a_small_1 b_small_1
+sh rig/run-on-cluster.sh <env-id> a_small_1 b_small_1
 python3 rig/fill_results.py --size small ~/copybench/results/<env-id>-a_small_1-b_small_1/{a_small_1,b_small_1}
 ```
 
-The steps are the campaign diagram above. Parameters are in [`rig/params.env`](rig/params.env).
+`SIZE=medium` selects the Medium workload; the default is Small. The steps are the campaign diagram above.
+Parameters are in [`rig/params.env`](rig/params.env).
 
 ## Status
 
-Harness and run scripts are complete for the Small size (30,000 initial documents, 30,000 backlog ops). No results
-are committed yet.
+Harness and run scripts cover Small (30,000 initial documents, 30,000 backlog ops) and Medium (1,000,000 /
+1,000,000). No results are committed yet.

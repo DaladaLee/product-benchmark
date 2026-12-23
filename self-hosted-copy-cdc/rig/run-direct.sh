@@ -8,7 +8,7 @@
 #     sh rig/run-direct.sh direct-small-1
 # Writes OUT/LABEL/: load.json direct.json verify.json phases.jsonl opcounters.json summary.json. Exits non-zero when
 # the target is unreachable, a step fails or verify fails. Per-second samples are taken node-locally by
-# rig/run-small-on-cluster.sh.
+# rig/run-on-cluster.sh.
 # Environment:
 #   TARGET_URI, OUT, MONGOSH  see rig/params.env
 #   COPYBENCH        copybench command (default: java -jar <this repo>/harness/target/copybench.jar);

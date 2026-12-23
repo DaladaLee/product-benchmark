@@ -32,5 +32,5 @@ ends the timer early, which only the untimed verification detects. The untimed s
 and endpoints (`SOURCE_URI`, `STORE_URI`, `TARGET_URI`) come from `rig/params.env`, shared by both. Each writes
 `summary.json`, the target's write counters around the replay and `phases.jsonl` (phase bounds for the per-second
 samples). B also records the resolved plan parallelism (`plan.json`, asserted against `params.env`) and the store's
-SRS ring bounds (`srs-evidence.json`). Before each path `rig/run-small-on-cluster.sh` resets every MongoDB node and
+SRS ring bounds (`srs-evidence.json`). Before each path `rig/run-on-cluster.sh` resets every MongoDB node and
 the Tapstate server and saves the reset verification next to the run.

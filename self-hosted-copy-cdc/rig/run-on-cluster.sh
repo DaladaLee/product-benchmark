@@ -1,8 +1,8 @@
 #!/bin/sh
-# run-small-on-cluster.sh ENV_ID A_LABEL B_LABEL: run ON the Bench Host, from a copy of self-hosted-copy-cdc.
+# run-on-cluster.sh ENV_ID A_LABEL B_LABEL: run ON the Bench Host, from a copy of self-hosted-copy-cdc.
 # One clean A/B pair on a ready bench Copy cluster. Every script runs on the node it acts on; this host only
 # connects with `bench ssh`, ships scripts and collects results.
-#   sh rig/run-small-on-cluster.sh <env-id> a-small-1 b_small_1
+#   SIZE=medium sh rig/run-on-cluster.sh <env-id> a_medium_1 b_medium_1
 # Steps: ship this directory to all four nodes -> check the runtime's images and connector (load or pull missing
 #   ones) -> reset source/store/target (rig/reset-db-node.sh) and remove Tapstate (rig/reset-runtime.sh) ->
 #   start a node-local sampler on every node (rig/sample-node-start.sh) -> path A (rig/run-direct.sh) on the
@@ -11,22 +11,25 @@
 # Writes RESULTS (default ~/copybench/results/ENV_ID-A_LABEL-B_LABEL): steps.log, <label>/ run dirs with reset.log,
 # reset-<role>.json, sample-<role>.jsonl and sample-summary.txt, nodes/<role>/ (everything pulled from each node). Exits non-zero on the
 # first failed step; a run whose reset verification failed is never started.
-# Environment: RESULTS; ARTIFACTS (default ~/copybench/artifacts, holds tapstate-1b8c0e08.tar.gz and
+# Environment: SIZE (small or medium, default small; rig/params.env maps it to INITIAL / BACKLOG on the runtime);
+#   RESULTS; ARTIFACTS (default ~/copybench/artifacts, holds tapstate-1b8c0e08.tar.gz and
 #   mongodb-connector.jar for a runtime that lacks them); JOB_TIMEOUT_S (default 1800) per run.
 set -eu
-ENV_ID=${1:?usage: run-small-on-cluster.sh ENV_ID A_LABEL B_LABEL}
-A=${2:?usage: run-small-on-cluster.sh ENV_ID A_LABEL B_LABEL}
-B=${3:?usage: run-small-on-cluster.sh ENV_ID A_LABEL B_LABEL}
+ENV_ID=${1:?usage: run-on-cluster.sh ENV_ID A_LABEL B_LABEL}
+A=${2:?usage: run-on-cluster.sh ENV_ID A_LABEL B_LABEL}
+B=${3:?usage: run-on-cluster.sh ENV_ID A_LABEL B_LABEL}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 RES=${RESULTS:-$HOME/copybench/results/$ENV_ID-$A-$B}
 ARTIFACTS=${ARTIFACTS:-$HOME/copybench/artifacts}
 JOB_TIMEOUT_S=${JOB_TIMEOUT_S:-1800}
+SIZE=${SIZE:-small}
+case $SIZE in small|medium) ;; *) echo "run-on-cluster: SIZE must be small or medium, got $SIZE" >&2; exit 2 ;; esac
 TAPSTATE_IMAGE=copybench/tapstate:1b8c0e08
 TAPSTATE_TARBALL=tapstate-1b8c0e08.tar.gz
 CONNECTOR_SHA256=7fbdbf1ef2965053c9c5e6d28c0c21c3aa2818938ab758b965cc278d61e0c7b4
 MONGO_IMAGE=mongo@sha256:798193aa1672bb8afd04afd2d1cca5db88e9f2f4a269215e984fbb9ecebcdee5
 SID=$ENV_ID-$A-$B
-[ ! -e "$RES" ] || { echo "run-small: $RES already exists" >&2; exit 2; }
+[ ! -e "$RES" ] || { echo "run-on-cluster: $RES already exists" >&2; exit 2; }
 mkdir -p "$RES"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
@@ -57,7 +60,7 @@ EOF
 SOURCE_URI="mongodb://$SOURCE_IP:27017/?replicaSet=rs-source"
 STORE_URI="mongodb://$STORE_IP:27017/?replicaSet=rs-store"
 TARGET_URI="mongodb://$TARGET_IP:27017/?replicaSet=rs-target"
-log "start env=$ENV_ID A=$A B=$B runtime=$RUNTIME_IP source=$SOURCE_IP store=$STORE_IP target=$TARGET_IP"
+log "start env=$ENV_ID size=$SIZE A=$A B=$B runtime=$RUNTIME_IP source=$SOURCE_IP store=$STORE_IP target=$TARGET_IP"
 
 # Ship the scripts and the harness jar (replaces ~/self-hosted-copy-cdc on each node).
 (cd "$ROOT" && tar cz docs harness/README.md harness/pom.xml harness/src harness/target/copybench.jar rig tapstate/*.sh tapstate/pipeline) \
@@ -94,6 +97,7 @@ export TARGET_URI='$TARGET_URI'
 export TAPSTATE_API=http://127.0.0.1:8080
 export TAPSTATE_CREDS=\$HOME/copybench/creds.json
 export OUT=\$HOME/copybench/runs
+export SIZE=$SIZE
 ENVEOF
 EOF
 log "runtime prerequisites OK"
