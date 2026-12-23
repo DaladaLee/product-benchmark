@@ -3,6 +3,7 @@
 How much slower is Tapstate Copy at replaying a CDC backlog into MongoDB than a plain Java client writing the same
 operations to the same target? This folder is an A/B test: both sides apply the same seeded backlog (half inserts,
 half `$set` updates) to the same target state, and only the replay (for B: server start plus replay) is timed. How the data is generated, how each path is driven and timed, and why: [docs/method.md](docs/method.md).
+Problems hit while building it and how each was solved: [docs/lessons.md](docs/lessons.md).
 
 ## A and B
 
@@ -157,7 +158,7 @@ Why each timer starts and stops where it does: [docs/method.md](docs/method.md#t
 | `harness/` | copybench: the A writer (`direct`) and the shared harness commands (`load`, `prewrite`, `verify`, `await-writes`). |
 | `tapstate/` | B: pipeline YAML (`pipeline/`), server image build and on-prem install. |
 | `rig/` | Harness scripts: shared parameters (`params.env`), one run per path, node reset, per-second sampling, the cluster runner and the results renderer. |
-| `docs/` | Method: what is timed and why. |
+| `docs/` | Method (what is timed and why) and lessons (problems solved while building the benchmark). |
 
 ## Running
 
