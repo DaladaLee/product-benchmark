@@ -46,7 +46,7 @@ def clean_state(run):
 
 
 def cpu(run, phase):
-    """Per process CPU p50/p95 (100 = one vCPU) and peak RSS MiB over the timed phase, from sample-*.jsonl."""
+    """Per process CPU p50/p95 in vCPUs (1.00 = one fully busy vCPU) and peak RSS MiB over the timed phase."""
     paths = sorted(glob.glob(os.path.join(run, "sample-*.jsonl")))
     phases = os.path.join(run, "phases.jsonl")
     if not paths or not os.path.exists(phases):
@@ -64,7 +64,7 @@ def cpu(run, phase):
     cells = []
     for name, ps in sorted(procs.items()):
         c = [p["cpu_pct"] for p in ps if p["cpu_pct"] is not None]
-        cpu_s = f"{pct(c, 50):.0f}/{pct(c, 95):.0f}" if c else "-"
+        cpu_s = f"{pct(c, 50) / 100:.2f}/{pct(c, 95) / 100:.2f}" if c else "-"
         cells.append(f"{name} {cpu_s} ({max(p['rss_mib'] for p in ps):.0f} MiB)")
     return "<br>".join(cells)
 
@@ -114,7 +114,7 @@ def spread(values, fmt):
 def render(size, rows):
     out = [f"# Results: {size}", "", "## Runs", "",
            "| Path | Label | Seconds | Ops/s | Verify | Insert cmds | Update stmts | Update cmds | Stmts/cmd "
-           "| SRS verified | Parallelism | CPU p50/p95 % (peak RSS), timed phase | Clean state |",
+           "| SRS verified | Parallelism | CPU p50/p95 in vCPUs (peak RSS), timed phase | Clean state |",
            "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
     for r in rows:
         w = r["writes"] or {}

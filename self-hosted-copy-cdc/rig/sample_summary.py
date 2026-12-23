@@ -3,7 +3,7 @@
 
 Usage: python3 sample_summary.py OUT_DIR [phases.jsonl]
 
-Prints, per role, host CPU and, per process (role, name, pid), CPU p50/p95/max (100 = one vCPU), max RSS,
+Prints, per role, host CPU and, per process (role, name, pid), CPU p50/p95/max in vCPUs (1.0 = one busy vCPU), max RSS,
 final VmHWM and the number of samples; once for the whole run and once per phase when a phases file of
 {"phase": name, "start": epoch_ms, "end": epoch_ms} lines is given. Standard library only.
 """
@@ -37,22 +37,25 @@ def pct(values, p):
 
 
 def cpu_cols(values):
+    """Percent samples (100 = one vCPU) shown as vCPUs."""
     if not values:
         return "     -      -      -"
-    return f"{pct(values, 50):6.1f} {pct(values, 95):6.1f} {max(values):6.1f}"
+    return f"{pct(values, 50) / 100:6.2f} {pct(values, 95) / 100:6.2f} {max(values) / 100:6.2f}"
 
 
 def summarize(title, samples, vcpus):
     print(f"\n== {title}")
-    print(f"{'role':<8} {'process':<65} {'pid':>8} {'p50%':>6} {'p95%':>6} {'max%':>6} "
+    print(f"{'role':<8} {'process':<65} {'pid':>8} {'p50':>6} {'p95':>6} {'max':>6} "
           f"{'maxRSS':>8} {'HWM':>8} {'n':>5}")
     if not samples:
         print("(no samples)")
         return
     for role in sorted({s["role"] for s in samples}):
         rows = [s for s in samples if s["role"] == role]
-        host = [s["host_cpu_pct"] for s in rows if s["host_cpu_pct"] is not None]
-        label = f"host ({vcpus.get(role, '?')} vCPU, 100% = all)"
+        n = vcpus.get(role)
+        # host_cpu_pct is 100 = the whole machine; scale it to vCPUs like the processes.
+        host = [s["host_cpu_pct"] * n for s in rows if s["host_cpu_pct"] is not None] if n else []
+        label = f"host (of {n if n else '?'} vCPUs)"
         print(f"{role:<8} {label:<65} {'':>8} {cpu_cols(host)} {'':>8} {'':>8} {len(rows):>5}")
         procs = {}
         for s in rows:
@@ -77,7 +80,7 @@ def main():
                 vcpus[row["role"]] = row["vcpus"]
             else:
                 samples.append(row)
-    print("CPU %: host 100 = whole machine, process 100 = one vCPU; RSS/HWM in MiB; HWM = last VmHWM seen (lifetime peak of the process, not per phase)")
+    print("CPU in vCPUs (1.0 = one fully busy vCPU) for host and processes; RSS/HWM in MiB; HWM = last VmHWM seen (lifetime peak of the process, not per phase)")
     summarize("whole run", samples, vcpus)
     if len(sys.argv) == 3:
         for ph in read_jsonl(sys.argv[2]):
