@@ -12,7 +12,7 @@
 # reset-<role>.json, sample-<role>.jsonl and sample-summary.txt, nodes/<role>/ (everything pulled from each node). Exits non-zero on the
 # first failed step; a run whose reset verification failed is never started.
 # Environment: SIZE (small, medium or large, default small; rig/params.env maps it to INITIAL / BACKLOG on the runtime);
-#   COPYBENCH_JAVA_OPTS (passed to the runtime when set); RESULTS; ARTIFACTS (default ~/copybench/artifacts, holds tapstate-1b8c0e08.tar.gz and
+#   COPYBENCH_JAVA_OPTS (passed to the runtime when set); RESULTS; ARTIFACTS (default ~/copybench/artifacts, holds TAPSTATE_TARBALL of rig/pins.env and
 #   mongodb-connector.jar for a runtime that lacks them); JOB_TIMEOUT_S (default 1800) per run.
 set -eu
 ENV_ID=${1:?usage: run-on-cluster.sh ENV_ID A_LABEL B_LABEL}
@@ -24,10 +24,7 @@ ARTIFACTS=${ARTIFACTS:-$HOME/copybench/artifacts}
 JOB_TIMEOUT_S=${JOB_TIMEOUT_S:-1800}
 SIZE=${SIZE:-small}
 case $SIZE in small|medium|large) ;; *) echo "run-on-cluster: SIZE must be small, medium or large, got $SIZE" >&2; exit 2 ;; esac
-TAPSTATE_IMAGE=copybench/tapstate:1b8c0e08
-TAPSTATE_TARBALL=tapstate-1b8c0e08.tar.gz
-CONNECTOR_SHA256=7fbdbf1ef2965053c9c5e6d28c0c21c3aa2818938ab758b965cc278d61e0c7b4
-MONGO_IMAGE=mongo@sha256:798193aa1672bb8afd04afd2d1cca5db88e9f2f4a269215e984fbb9ecebcdee5
+. "$ROOT/rig/pins.env"
 SID=$ENV_ID-$A-$B
 [ ! -e "$RES" ] || { echo "run-on-cluster: $RES already exists" >&2; exit 2; }
 mkdir -p "$RES"
@@ -87,7 +84,8 @@ case $MISSING in *connector*)
   log "runtime connector copied" ;; esac
 on runtime <<EOF
 docker image inspect $MONGO_IMAGE > /dev/null 2>&1 || docker pull -q $MONGO_IMAGE > /dev/null
-docker image inspect $TAPSTATE_IMAGE --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' > /dev/null
+[ "\$(docker image inspect $TAPSTATE_IMAGE --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = $TAPSTATE_REVISION ] \
+  || { echo "$TAPSTATE_IMAGE is not built from $TAPSTATE_REVISION" >&2; exit 1; }
 echo "$CONNECTOR_SHA256  \$HOME/copybench/artifacts/mongodb-connector.jar" | sha256sum -c --quiet -
 mkdir -p ~/copybench/runs
 cat > ~/copybench/env.sh <<'ENVEOF'
@@ -157,7 +155,7 @@ log "samplers stopped"
 # Pull everything each node holds for this campaign.
 for r in runtime source store target; do
   mkdir -p "$RES/nodes/$r"
-  echo 'cd ~ && tar cz $(ls -d samples reset-logs copybench/runs 2>/dev/null) | base64' | on "$r" \
+  echo 'cd ~ && tar cz $(ls -d samples copybench/runs 2>/dev/null) | base64' | on "$r" \
     | base64 -d | tar xz -C "$RES/nodes/$r"
 done
 for l in "$A" "$B"; do cp -R "$RES/nodes/runtime/copybench/runs/$l/." "$RES/$l/"; done

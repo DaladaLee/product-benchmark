@@ -7,7 +7,7 @@
 #   POLL_MS poll where the target's opcounters.update grew by BACKLOG) -> full verify (untimed, must pass).
 # Every poll inside the timed phase is one serverStatus (O(1) in data size); the full verify scans the collection
 # and so runs only after the timer has stopped.
-# Evidence: the store's SRS ring bounds at stop / before resume / after verify,
+# Evidence: the store's SRS ring bounds at stop / before resume / after the replay,
 # the target mongod's write counters around the replay, the resolved plan parallelism and, with PROFILE=1, a
 # profile of the target db.
 # Writes OUT/LABEL/{summary.json,srs-evidence.json,plan.json,target-writes.json,await-writes.json,verify.json,
@@ -19,9 +19,9 @@ set -eu
 LABEL=${1:?usage: run-copy.sh LABEL}
 case $LABEL in *[!a-z0-9_]*) echo "run-copy: LABEL must match [a-z0-9_]+" >&2; exit 2 ;; esac
 HERE=$(cd "$(dirname "$0")" && pwd)
+. "$HERE/pins.env"
 . "$HERE/params.env"
-JAR=$HERE/../harness/target/copybench.jar
-COPYBENCH=${COPYBENCH:-java $COPYBENCH_JAVA_OPTS -jar $JAR}
+. "$HERE/lib.sh"
 PROFILE=${PROFILE:-0}
 PIPE=copy_$LABEL SRC_ID=src_$LABEL TGT_ID=tgt_$LABEL SRC_DB=src_$LABEL TGT_DB=tgt_$LABEL
 RUN=$OUT/$LABEL
@@ -40,11 +40,6 @@ copybench() { # COMMAND URI DB OUTFILE [EXTRA...]
   c=$1 u=$2 d=$3 o=$4; shift 4
   # shellcheck disable=SC2086
   $COPYBENCH "$c" --uri "$u" --db "$d" --coll "$COLL" $WORKLOAD --out "$RUN/$o" "$@"
-}
-mongo() { # URI JS-FUNCTION-BODY -> relaxed EJSON of its return value, one line
-  out=$($MONGOSH --quiet "$1" --eval "print('@@' + EJSON.stringify((() => { $2 })(), {relaxed: true}))") || {
-    echo "run-copy: mongosh failed against $1" >&2; return 1; }
-  printf '%s\n' "$out" | sed -n 's/^@@//p' | grep . || { echo "run-copy: mongosh printed no result" >&2; return 1; }
 }
 api() { # METHOD PATH [BODY]
   if [ $# -eq 3 ]; then
@@ -130,12 +125,7 @@ wait_for "pipeline STOPPED" 'api GET "/api/pipelines/$PIPE/status" | grep -q "\"
 SRS_AT_STOP=$(srs_bounds)
 copybench prewrite "$SRC_URI" "$SRC_DB" prewrite.json
 
-# Target-side evidence: statements (opcounters), commands and documents; PROFILE=1 also profiles the target db.
-COUNTERS='const s = db.adminCommand({serverStatus: 1}); const c = {};
-  for (const n of ["insert", "update", "delete", "bulkWrite"]) { const m = s.metrics.commands[n]; c[n] = m ? Number(m.total) : 0; }
-  const o = {}; for (const k of Object.keys(s.opcounters)) o[k] = Number(s.opcounters[k]);
-  const d = {}; for (const k of Object.keys(s.metrics.document)) d[k] = Number(s.metrics.document[k]);
-  return {opcounters: o, commands: c, documents: d};'
+# Target-side write counters (rig/lib.sh); PROFILE=1 also profiles the target db.
 BEFORE=$(mongo "$TARGET_URI" "$COUNTERS")
 [ "$PROFILE" != 1 ] || mongo "$TARGET_URI" "const d = db.getSiblingDB('$TGT_DB'); d.setProfilingLevel(0); d.system.profile.drop();
   d.createCollection('system.profile', {capped: true, size: 1024 * 1024 * 1024}); return d.setProfilingLevel(2).ok;" > /dev/null
@@ -159,11 +149,12 @@ AWAIT_RC=0
 wait "$AWAIT_PID" || AWAIT_RC=$?
 [ "$AWAIT_RC" = 0 ] || { echo "run-copy: await-writes failed (exit $AWAIT_RC), see $RUN/await-writes.json" >&2; exit 1; }
 MATCH_MS=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["firstMatchEpochMs"])' "$RUN/await-writes.json")
-SRS_AFTER_VERIFY=$(srs_bounds)
+AFTER=$(mongo "$TARGET_URI" "$COUNTERS")
+SRS_AFTER_REPLAY=$(srs_bounds)
 RC=0
 copybench verify "$TGT_URI" "$TGT_DB" verify.json || RC=$?
 
-mongo "$TARGET_URI" "const b = $BEFORE; const a = (() => { $COUNTERS })(); const delta = {};
+mongo "$TARGET_URI" "const b = $BEFORE; const a = $AFTER; const delta = {};
   for (const g of Object.keys(a)) { delta[g] = {}; for (const k of Object.keys(a[g])) delta[g][k] = a[g][k] - (b[g][k] || 0); }
   delta.opsPerUpdateCommand = delta.commands.update ? delta.opcounters.update / delta.commands.update : null;
   return delta;" > "$RUN/target-writes.json"
@@ -182,26 +173,19 @@ mongo "$TARGET_URI" "const b = $BEFORE; const a = (() => { $COUNTERS })(); const
 # A ring that advanced between stop and resume took prewrite ops into SRS while the pipeline was stopped; it is
 # recorded (ringAdvancedDuringPrewrite), not failed: at 1b8c0e08 the pipeline-shared mcp ring keeps capturing
 # after stop. The check fails only when the store holds no SRS ring at all.
-SRS_AT_STOP=$SRS_AT_STOP SRS_BEFORE_RESUME=$SRS_BEFORE_RESUME SRS_AFTER_VERIFY=$SRS_AFTER_VERIFY python3 - "$RUN" <<'EOF'
+SRS_AT_STOP=$SRS_AT_STOP SRS_BEFORE_RESUME=$SRS_BEFORE_RESUME SRS_AFTER_REPLAY=$SRS_AFTER_REPLAY python3 - "$RUN" <<'EOF'
 import json, os, sys
 e = os.environ
-stop, before, after = (json.loads(e[k]) for k in ("SRS_AT_STOP", "SRS_BEFORE_RESUME", "SRS_AFTER_VERIFY"))
+stop, before, after = (json.loads(e[k]) for k in ("SRS_AT_STOP", "SRS_BEFORE_RESUME", "SRS_AFTER_REPLAY"))
 advanced = sorted(k for k in before if before[k] != stop.get(k))
-json.dump({"atStop": stop, "beforeResume": before, "afterVerify": after, "rings": len(after),
+json.dump({"atStop": stop, "beforeResume": before, "afterReplay": after, "rings": len(after),
            "advancedDuringPrewrite": advanced, "ringAdvancedDuringPrewrite": bool(advanced), "ok": bool(after)},
           open(f"{sys.argv[1]}/srs-evidence.json", "w"), indent=2)
 EOF
 
 # Phase bounds: the load, the untimed prewrite and the timed replay (resume -> await-writes first match).
-python3 - "$RUN" "$RESUME_MS" "$MATCH_MS" <<'EOF'
-import json, sys
-run = sys.argv[1]
-with open(f"{run}/phases.jsonl", "w") as f:
-    for phase in ("load", "prewrite"):
-        r = json.load(open(f"{run}/{phase}.json"))
-        f.write(json.dumps({"phase": phase, "start": r["startEpochMs"], "end": r["endEpochMs"]}) + "\n")
-    f.write(json.dumps({"phase": "replay", "start": int(sys.argv[2]), "end": int(sys.argv[3])}) + "\n")
-EOF
+write_phases "$RUN" load prewrite
+printf '{"phase": "replay", "start": %s, "end": %s}\n' "$RESUME_MS" "$MATCH_MS" >> "$RUN/phases.jsonl"
 SRS_OK=$(python3 -c 'import json,sys; print(str(json.load(open(sys.argv[1]))["ok"]).lower())' "$RUN/srs-evidence.json")
 
 SECONDS_X=$(awk -v a="$RESUME_MS" -v b="$MATCH_MS" 'BEGIN { printf "%.3f", (b - a) / 1000 }')

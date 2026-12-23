@@ -16,10 +16,9 @@ set -eu
 [ $# -eq 1 ] || { echo "usage: run-direct.sh LABEL" >&2; exit 2; }
 LABEL=$1
 HERE=$(cd "$(dirname "$0")" && pwd)
-set -a; . "$HERE/params.env"; set +a
+set -a; . "$HERE/pins.env"; . "$HERE/params.env"; set +a
+. "$HERE/lib.sh"
 URI=$TARGET_URI
-JAR=$HERE/../harness/target/copybench.jar
-COPYBENCH=${COPYBENCH:-java $COPYBENCH_JAVA_OPTS -jar $JAR}
 RUN=$OUT/$LABEL
 [ ! -e "$RUN" ] || { echo "run-direct: $RUN already exists" >&2; exit 2; }
 
@@ -30,24 +29,6 @@ echo "run-direct: concurrency=DIRECT_CONCURRENCY=$DIRECT_CONCURRENCY batch=DIREC
 # Options identical for load, direct and verify, so all three describe the same trace.
 WORKLOAD="--uri $URI --db $DB --coll $COLL --seed $SEED --initial $INITIAL --backlog $BACKLOG
   --insert-ratio $INSERT_RATIO --update-fields $UPDATE_FIELDS --write-concern $WRITE_CONCERN --journal $JOURNAL"
-
-# mongo URI SCRIPT: evaluate SCRIPT (a function body) with mongosh and print its value as one JSON line.
-mongo() {
-  out=$($MONGOSH --quiet "$1" --eval "print('@@' + EJSON.stringify((() => { $2 })(), {relaxed: true}))") || {
-    echo "run-direct: mongosh failed against the target" >&2; return 1; }
-  printf '%s\n' "$out" | sed -n 's/^@@//p' | grep . || { echo "run-direct: mongosh printed no result" >&2; return 1; }
-}
-
-# Same counter groups as the Copy run (rig/run-copy.sh), so both paths' target-side work can be compared:
-# statements (opcounters), commands (metrics.commands) and documents (metrics.document).
-COUNTERS='const s = db.adminCommand({serverStatus: 1});
-  const c = {};
-  for (const n of ["insert", "update", "delete", "bulkWrite", "aggregate", "count", "find"]) {
-    const m = s.metrics.commands[n]; c[n] = m ? Number(m.total) : 0;
-  }
-  const o = {}; for (const k of Object.keys(s.opcounters)) o[k] = Number(s.opcounters[k]);
-  const d = {}; for (const k of Object.keys(s.metrics.document)) d[k] = Number(s.metrics.document[k]);
-  return {opcounters: o, commands: c, documents: d};'
 
 # Fail fast on a wrong URI: the drivers would otherwise wait 30 s for server selection.
 case "${URI#*://}" in *\?*) sep='&' ;; */*) sep='?' ;; *) sep='/?' ;; esac
@@ -67,14 +48,7 @@ VERIFY_RC=0
 $COPYBENCH verify $WORKLOAD --out "$RUN/verify.json" || VERIFY_RC=$?
 
 # Phase bounds are the copybench intervals: the load inserts and the timed direct replay.
-python3 - "$RUN" <<'EOF'
-import json, sys
-run = sys.argv[1]
-with open(f"{run}/phases.jsonl", "w") as f:
-    for phase in ("load", "direct"):
-        r = json.load(open(f"{run}/{phase}.json"))
-        f.write(json.dumps({"phase": phase, "start": r["startEpochMs"], "end": r["endEpochMs"]}) + "\n")
-EOF
+write_phases "$RUN" load direct
 
 if REV=$(git -C "$HERE/../harness" rev-parse --short HEAD 2>/dev/null); then
   DIRTY=$(git -C "$HERE/../harness" status --porcelain -- . | head -n 1)

@@ -5,10 +5,9 @@
 #   STORE_URI='mongodb://10.0.0.12:27017/?replicaSet=rs-store' sh rig/reset-runtime.sh install
 # Reset the store node first (rig/reset-db-node.sh store): a fresh installation needs empty storage databases.
 # The last line is JSON: {"role","tapstateRemoved","installed","pipelines","ok"}; exits 1 unless ok.
-# Environment:
+# The server image is TAPSTATE_IMAGE of rig/pins.env. Environment:
 #   STORE_URI       State Store URI (needed with install)
 #   TAPSTATE_CREDS  credentials file (default ~/copybench/creds.json)
-#   TAPSTATE_IMAGE  server image (default copybench/tapstate:1b8c0e08)
 #   CONNECTORS      directory holding mongodb-connector.jar (default ~/copybench/artifacts)
 set -eu
 MODE=${1:-}
@@ -17,7 +16,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 N=copybench-ts
 PORT=8080
 CREDS=${TAPSTATE_CREDS:-$HOME/copybench/creds.json}
-IMAGE=${TAPSTATE_IMAGE:-copybench/tapstate:1b8c0e08}
+. "$HERE/pins.env"
 export CONNECTORS=${CONNECTORS:-$HOME/copybench/artifacts}
 
 if docker container inspect "$N" > /dev/null 2>&1; then
@@ -36,7 +35,7 @@ PIPELINES=null
 if [ "$MODE" = install ]; then
   : "${STORE_URI:?set STORE_URI for install}"
   mkdir -p "$(dirname "$CREDS")"
-  NET=host sh "$HERE/../tapstate/install.sh" "$N" "$IMAGE" "$PORT" "$STORE_URI" "$CREDS"
+  NET=host sh "$HERE/../tapstate/install.sh" "$N" "$TAPSTATE_IMAGE" "$PORT" "$STORE_URI" "$CREDS"
   PIPELINES=$(python3 - "$PORT" "$CREDS" <<'EOF'
 import json, sys, urllib.request
 u = "http://127.0.0.1:%s" % sys.argv[1]

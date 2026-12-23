@@ -29,9 +29,8 @@ JAVA_OPTS=${JAVA_OPTS:--XX:MaxRAMPercentage=65.0}
 DOCKER_OPTS=${DOCKER_OPTS:-}
 HERE=$(cd "$(dirname "$0")" && pwd)
 CONNECTORS=${CONNECTORS:-$HERE/connectors}
-# The MongoDB entry of deploy/docker/connectors.lock.json at the pinned revision.
 CONNECTOR_URL=https://github.com/tapstate/tapstate/releases/download/connectors-preview/mongodb-connector.jar
-CONNECTOR_SHA256=7fbdbf1ef2965053c9c5e6d28c0c21c3aa2818938ab758b965cc278d61e0c7b4
+. "$HERE/../rig/pins.env"   # CONNECTOR_SHA256
 D=/var/lib/tapstate/installation
 J="java -jar /opt/tapstate/tapstate.jar"
 

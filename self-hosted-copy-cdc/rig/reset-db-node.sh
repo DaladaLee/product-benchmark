@@ -14,7 +14,8 @@ case $ROLE in source|store|target) ;; *) echo "reset-db-node: unknown role $ROLE
 RS=rs-$ROLE
 NAME=mongod
 DATA=/var/lib/bench-mongo
-IMAGE=mongo@sha256:798193aa1672bb8afd04afd2d1cca5db88e9f2f4a269215e984fbb9ecebcdee5
+. "$(cd "$(dirname "$0")" && pwd)/pins.env"
+IMAGE=$MONGO_IMAGE
 # The replica set member is addressed by the node's private IPv4, the source address of its default route.
 ADDR=$(ip -4 route get 1.1.1.1 | awk '{for (i = 1; i < NF; i++) if ($i == "src") print $(i + 1)}')
 [ -n "$ADDR" ] || { echo "reset-db-node: no private address found" >&2; exit 1; }
