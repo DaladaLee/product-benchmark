@@ -120,37 +120,41 @@ sequenceDiagram
   C->>SRC: insert initial documents
   S->>TS: apply tapstate/pipeline/*.tap.yml, start
   TS->>T: snapshot initial documents
-  S->>T: poll until count = initial
+  S->>T: poll until estimatedDocumentCount = initial
   S->>TS: read the resolved plan, assert parallelism and batch
   S->>TS: stop, keeping state
   S->>C: prewrite
   C->>SRC: backlog of inserts and partial $set updates
   S->>ST: read SRS ring bounds (stop, before resume)
   S->>T: read write counters (before)
+  S->>C: await-writes (background)
+  C->>T: serverStatus: update counter baseline
   rect rgb(255, 235, 200)
-    Note over S,T: timed (wall clock in run-copy.sh)
+    Note over S,T: timed (resume call to first matching poll)
     Note over S: timer starts just before the resume call
     S->>TS: start (resume)
     SRC->>TS: change stream
     TS->>ST: append to the SRS ring
     TS->>T: ordered bulk writes of $set upserts
-    S->>C: verify --wait
-    C->>T: poll count and sum(seq) every 500 ms
-    Note over S: timer stops when verify reports the final state
+    C->>T: serverStatus every 100 ms (O(1))
+    Note over C: timer stops at the first poll where update statements reached the backlog size
   end
-  S->>T: read write counters (after)
   S->>ST: read SRS ring bounds (after)
+  S->>C: verify (count, sum(seq), 1000 sampled documents), untimed
+  S->>T: read write counters (after)
 ```
 
 A times inside the writer, from the first request to the last acknowledgement. B has no single writer to time from
-the outside, so its timer runs from the resume call until the target holds the final state; it includes the pipeline
-restart and up to one 500 ms poll interval.
+the outside, so its timer runs from the resume call to the first 100 ms poll where the target's update counter
+(`opcounters.update`) has grown by the backlog size; it includes the pipeline restart and up to one poll interval.
+Every backlog op reaches the target as one update statement on B, so that count marks the last write. The full
+verification runs afterwards, untimed, and fails the run if the target does not hold the final state.
 
 ## Layout
 
 | Folder | Role |
 | --- | --- |
-| `harness/` | copybench: the A writer (`direct`) and the shared harness commands (`load`, `prewrite`, `verify`). |
+| `harness/` | copybench: the A writer (`direct`) and the shared harness commands (`load`, `prewrite`, `verify`, `await-writes`). |
 | `tapstate/` | B: pipeline YAML (`pipeline/`), server image build and on-prem install. |
 | `rig/` | Harness scripts: shared parameters (`params.env`), one run per path, node reset, per-second sampling, the cluster runner and the results renderer. |
 | `docs/` | Method: what is timed and why. |

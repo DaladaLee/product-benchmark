@@ -11,11 +11,20 @@ seed. Only the replay is timed.
 | Path | Setup (not timed) | Timed |
 | --- | --- | --- |
 | A, direct write | Load the initial documents straight into the target. | `copybench direct` writes the backlog to the target as ordered full-document `$set` upserts. |
-| B, Copy with SRS | Load the initial documents into the source; Copy snapshots them to the target. Stop Copy, then write the backlog to the source (prewrite, ordered client-level `bulkWrite`). | Resume Copy until `verify --wait` sees the final count and `sum(seq)` on the target. |
+| B, Copy with SRS | Load the initial documents into the source; Copy snapshots them to the target. Stop Copy, then write the backlog to the source (prewrite, ordered client-level `bulkWrite`). | Resume Copy until `await-writes` sees the target's update counter grown by the backlog size. |
 
 For Small: 30,000 initial documents and a backlog of 30,000 operations (about half inserts of new documents, half
 `$set` updates of existing ones, randomly interleaved). Every integer field is Int64 on both paths. Both paths must
 end with the same target state, which the final verification checks.
+
+Every poll inside a timed phase is O(1) in data size. B's timer end is `copybench await-writes`: one `serverStatus`
+every 100 ms (`POLL_MS`), stopping at the first poll where `opcounters.update` minus a baseline taken before the
+resume reaches the backlog size (on B each backlog op is one update statement on the target). The full `verify`
+(count, `sum(seq)`, sampled documents) scans the collection, so it runs only after the timer and fails the run on a
+mismatch; `summary.json` notes when the counter was reached but the state is wrong. Limits: the counter covers the
+whole target mongod, so nothing else may update it during the run, and an extra update (a replayed op counted twice)
+ends the timer early, which only the untimed verification detects. The untimed snapshot wait uses
+`estimatedDocumentCount` (collection metadata), not a counting scan.
 
 ## Run scripts
 
