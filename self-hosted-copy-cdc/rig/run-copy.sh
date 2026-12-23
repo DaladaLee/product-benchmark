@@ -9,11 +9,12 @@
 # leaves running at 1b8c0e08; any SRS ring that advances during the prewrite makes the run invalid.
 # Timer: server start -> first await-writes poll with BACKLOG more update statements (docs/method.md#timing);
 # the startup (start -> ready -> resume accepted) is reported separately inside it.
-# Evidence: the store's SRS ring bounds with the server down before and after the prewrite and after the replay,
+# Evidence: the store's SRS ring bounds with the server down before and after the prewrite, on every await-writes poll
+# (srs-timeline.jsonl) and after the replay,
 # the target mongod's write counters around the replay, the resolved plan parallelism and, with PROFILE=1, a
 # profile of the target db.
-# Writes OUT/LABEL/{summary.json,srs-evidence.json,plan.json,target-writes.json,await-writes.json,verify.json,
-# phases.jsonl,...}; exits 1 when the resolved plan's parallelism and batch are not verified equal to params.env,
+# Writes OUT/LABEL/{summary.json,srs-evidence.json,srs-timeline.jsonl,plan.json,target-writes.json,await-writes.json,
+# verify.json,phases.jsonl,...}; exits 1 when the resolved plan's parallelism and batch are not verified equal to params.env,
 # an SRS ring advanced during the prewrite, the server is not ready in time, await-writes times out, verify fails
 # or the store holds no SRS ring.
 # Environment: SOURCE_URI, STORE_URI, TARGET_URI, TAPSTATE_API, TAPSTATE_CREDS, OUT, MONGOSH
@@ -160,10 +161,16 @@ echo "== start the Tapstate server, resume"
 # await-writes reads its update-counter baseline, then creates READY; nothing writes to the target until the server
 # is started below, so the baseline holds. On path B every backlog op reaches the target as one update statement
 # (an upsert with $set), so BACKLOG statements mark the end of the replay.
+# Every poll also appends the SRS ring bounds to srs-timeline.jsonl; the rings all live in one cache database.
+CACHE_DB=$(printf '%s' "$SRS_SERVER_DOWN" | python3 -c 'import json, sys
+dbs = {k.split("/", 1)[0] for k in json.load(sys.stdin)}
+if len(dbs) != 1: sys.exit(f"want SRS rings in exactly one cache db, found {sorted(dbs)}")
+print(dbs.pop())') || { echo "run-copy: no single SRS cache db, see $RUN/srs-evidence.json" >&2; exit 1; }
 READY=$RUN/await-writes.ready
 # shellcheck disable=SC2086
 $COPYBENCH await-writes --uri "$TARGET_URI" --expect-updates "$BACKLOG" --ready-file "$READY" \
-  --timeout-s "$TIMEOUT_S" --poll-ms "$POLL_MS" --out "$RUN/await-writes.json" &
+  --timeout-s "$TIMEOUT_S" --poll-ms "$POLL_MS" --store-uri "$STORE_URI" --store-db "$CACHE_DB" \
+  --timeline "$RUN/srs-timeline.jsonl" --out "$RUN/await-writes.json" &
 AWAIT_PID=$!
 wait_for "await-writes baseline" '[ -e "$READY" ] || ! kill -0 "$AWAIT_PID" 2>/dev/null'
 [ -e "$READY" ] || { wait "$AWAIT_PID" || true; echo "run-copy: await-writes exited before its baseline" >&2; exit 1; }
