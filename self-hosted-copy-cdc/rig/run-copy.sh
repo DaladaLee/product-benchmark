@@ -2,7 +2,7 @@
 # Usage: rig/run-copy.sh LABEL        (LABEL: [a-z0-9_], new for every run)
 # One Copy CDC run against a running Tapstate server. All parameters come from rig/params.env.
 # The pipeline is copy_LABEL, the source db src_LABEL and the target db tgt_LABEL, so reruns need no reinstall.
-# Steps: load source -> connections + Copy pipeline (srs: true) -> start -> target count == INITIAL
+# Steps: load source -> connections + Copy pipeline (tapstate/pipeline/*.tap.yml) -> start -> target count == INITIAL
 #   -> stop retaining state -> prewrite BACKLOG -> resume (timer starts) -> verify --wait (timer stops).
 # Evidence: per-second samples (with HOSTS), the store's SRS ring bounds at stop / before resume / after verify,
 # the target mongod's write counters around the replay, the resolved plan parallelism and, with PROFILE=1, a
@@ -85,10 +85,16 @@ copybench load "$SRC_URI" "$SRC_DB" load.json
 mongo "$SOURCE_URI" "return db.getSiblingDB('$SRC_DB').runCommand({collMod: '$COLL', changeStreamPreAndPostImages: {enabled: true}}).ok;"
 
 echo "== connections + pipeline $PIPE"
-NL='\n'
-SRC_YML="version: tapstate/v1${NL}kind: source${NL}id: $SRC_ID${NL}connector: mongodb${NL}mode: cdc${NL}tables: [$COLL]${NL}config: {uri: '$SRC_URI', preImage: true}${NL}"
-TGT_YML="version: tapstate/v1${NL}kind: source${NL}id: $TGT_ID${NL}connector: mongodb${NL}config: {uri: '$TGT_URI&w=$WRITE_CONCERN&journal=$JOURNAL'}${NL}"
-PIPE_YML="version: tapstate/v1${NL}kind: pipeline${NL}id: $PIPE${NL}source: { id: $SRC_ID, srs: true, nodeConfig: { preImage: true } }${NL}settings: {read_mode: snapshot_and_cdc}${NL}serve:${NL}  from: /.*/${NL}  sync:${NL}    - {id: output, source: $TGT_ID, write_mode: upsert, on_full_load: clear}${NL}"
+# The connection and pipeline documents live in tapstate/pipeline/; ${VAR} placeholders are filled from this
+# script's variables and newlines become \n so each document fits into the JSON drafts below.
+export PIPE SRC_ID TGT_ID SRC_URI TGT_URI COLL WRITE_CONCERN JOURNAL
+render() {
+  python3 -c 'import os, string, sys; print(string.Template(open(sys.argv[1]).read()).substitute(os.environ).replace("\n", "\\n"), end="")' \
+    "$HERE/../tapstate/pipeline/$1"
+}
+SRC_YML=$(render source.tap.yml)
+TGT_YML=$(render target.tap.yml)
+PIPE_YML=$(render copy.tap.yml)
 api POST /api/artifacts:apply "{\"drafts\":[{\"source\":\"source.tap.yml\",\"content\":\"$SRC_YML\"},{\"source\":\"target.tap.yml\",\"content\":\"$TGT_YML\"}]}"; echo
 api POST /api/connections:discover-schema "{\"id\":\"$SRC_ID\",\"connectorId\":\"mongodb\",\"settings\":{\"uri\":\"$SRC_URI\",\"preImage\":true}}" > /dev/null
 api POST /api/artifacts:apply "{\"drafts\":[{\"source\":\"source.tap.yml\",\"content\":\"$SRC_YML\"},{\"source\":\"target.tap.yml\",\"content\":\"$TGT_YML\"},{\"source\":\"pipeline.tap.yml\",\"content\":\"$PIPE_YML\"}]}"; echo

@@ -60,7 +60,7 @@ TARGET_URI="mongodb://$TARGET_IP:27017/?replicaSet=rs-target"
 log "start env=$ENV_ID A=$A B=$B runtime=$RUNTIME_IP source=$SOURCE_IP store=$STORE_IP target=$TARGET_IP"
 
 # Ship the scripts and the harness jar (replaces ~/self-hosted-copy-cdc on each node).
-(cd "$ROOT" && tar cz docs harness/README.md harness/pom.xml harness/src harness/target/copybench.jar rig tapstate/*.sh) \
+(cd "$ROOT" && tar cz docs harness/README.md harness/pom.xml harness/src harness/target/copybench.jar rig tapstate/*.sh tapstate/pipeline) \
   > "$TMP/tree.tgz"
 for r in runtime source store target; do
   { echo "rm -rf ~/self-hosted-copy-cdc; mkdir -p ~/self-hosted-copy-cdc"

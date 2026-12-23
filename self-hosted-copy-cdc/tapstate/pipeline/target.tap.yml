@@ -1,0 +1,5 @@
+version: tapstate/v1
+kind: source
+id: ${TGT_ID}
+connector: mongodb
+config: {uri: '${TGT_URI}&w=${WRITE_CONCERN}&journal=${JOURNAL}'}
