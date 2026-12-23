@@ -2,7 +2,7 @@
 # reset-runtime.sh [install]: run ON the runtime node. Removes the Tapstate server container copybench-ts, its
 # data volume and the administrator credentials, then drops the OS page cache. With "install", installs a fresh
 # server with tapstate/install.sh (storage on STORE_URI) and checks that it has no pipelines.
-#   STORE_URI='mongodb://10.0.0.12:27017/?replicaSet=rs-store' sh rig/reset-runtime.sh install
+#   STORE_URI='mongodb://<ip>:27017/?replicaSet=rs-store' sh rig/reset-runtime.sh install
 # Reset the store node first (rig/reset-db-node.sh store): a fresh installation needs empty storage databases.
 # The last line is JSON: {"role","tapstateRemoved","installed","pipelines","ok"}; exits 1 unless ok.
 # The server image is TAPSTATE_IMAGE of rig/pins.env. Environment:

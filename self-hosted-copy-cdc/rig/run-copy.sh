@@ -3,10 +3,8 @@
 # One Copy CDC run against a running Tapstate server. All parameters come from rig/params.env.
 # The pipeline is copy_LABEL, the source db src_LABEL and the target db tgt_LABEL, so reruns need no reinstall.
 # Steps: load source -> connections + Copy pipeline (tapstate/pipeline/*.tap.yml) -> start -> target count == INITIAL
-#   -> stop retaining state -> prewrite BACKLOG -> resume (timer starts) -> await-writes (timer stops at the first
-#   POLL_MS poll where the target's opcounters.update grew by BACKLOG) -> full verify (untimed, must pass).
-# Every poll inside the timed phase is one serverStatus (O(1) in data size); the full verify scans the collection
-# and so runs only after the timer has stopped.
+#   -> stop retaining state -> prewrite BACKLOG -> resume -> await-writes -> full verify (untimed, must pass).
+# Timer: resume call -> first await-writes poll with BACKLOG more update statements (docs/method.md#timing).
 # Evidence: the store's SRS ring bounds at stop / before resume / after the replay,
 # the target mongod's write counters around the replay, the resolved plan parallelism and, with PROFILE=1, a
 # profile of the target db.

@@ -95,7 +95,7 @@ sequenceDiagram
   C->>T: insert initial documents
   S->>T: read write counters (before)
   S->>C: direct
-  C->>C: build every write model, open and ping 4 connections
+  C->>C: build every write model; the 4 workers share one client pool and each pings it
   rect rgb(255, 235, 200)
     Note over C,T: timed (monotonic clock inside copybench)
     C->>T: 4 workers: ordered bulk writes of $set upserts, up to 1024 per request
@@ -144,11 +144,7 @@ sequenceDiagram
   S->>T: read write counters (after)
 ```
 
-A times inside the writer, from the first request to the last acknowledgement. B has no single writer to time from
-the outside, so its timer runs from the resume call to the first 100 ms poll where the target's update counter
-(`opcounters.update`) has grown by the backlog size; it includes the pipeline restart and up to one poll interval.
-Every backlog op reaches the target as one update statement on B, so that count marks the last write. The full
-verification runs afterwards, untimed, and fails the run if the target does not hold the final state.
+Why each timer starts and stops where it does: [docs/method.md](docs/method.md#timing).
 
 ## Layout
 
@@ -161,7 +157,24 @@ verification runs afterwards, untimed, and fails the run if the target does not 
 
 ## Running
 
-On the Bench Host, with a ready four-node bench Copy cluster and a built `harness/target/copybench.jar`:
+Prerequisites:
+
+- Three DB hosts with the roles source, store and target: single-member replica sets `rs-source` / `rs-store` /
+  `rs-target`, MongoDB 8.0 or later in a Docker container `mongod` with data in `/var/lib/bench-mongo` (as
+  `rig/reset-db-node.sh` expects), sudo.
+- One runtime host: JDK 21, Docker, python3, sudo.
+- A Bench Host that reaches all four: python3, ssh, a built `harness/target/copybench.jar`.
+- The Tapstate image built with `tapstate/build-image.sh` (the Tapstate repository's own Dockerfile) and saved as
+  the tarball the runner loads, plus the MongoDB connector jar, both in `~/copybench/artifacts` (names and
+  checksums in [`rig/pins.env`](rig/pins.env); `docker save <image> | gzip > <tarball>`).
+
+`rig/run-on-cluster.sh` reaches the nodes through the internal `bench` lease CLI (`bench list` for addresses,
+`bench ssh` to run each step). Without it, copy this folder to every node and run the same steps by hand: on each
+DB node `sh rig/reset-db-node.sh <role>`; on the runtime `sh rig/reset-runtime.sh`, then `sh rig/run-direct.sh` (A),
+`sh rig/reset-runtime.sh install` after resetting the DB nodes again, then `sh rig/run-copy.sh` (B), with the URIs
+of `rig/params.env` set; optionally `rig/sample-node-start.sh` / `sample-node-stop.sh` on every node.
+
+On the Bench Host:
 
 ```sh
 sh rig/run-on-cluster.sh <env-id> a_small_1 b_small_1

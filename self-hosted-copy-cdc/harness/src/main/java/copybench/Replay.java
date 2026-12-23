@@ -101,8 +101,9 @@ final class Replay {
     }
 
     /**
-     * Runs the plan with one thread per worker. Each worker opens its connection before the start signal; the timer
-     * starts right before that signal and stops at the latest final acknowledgement across workers.
+     * Runs the plan with one thread per worker. The workers share the target's client pool and each pings it before
+     * the start signal; the timer starts right before that signal and stops at the latest final acknowledgement
+     * across workers.
      */
     static Timing run(Target target, List<List<Batch>> plan) throws InterruptedException {
         int workers = plan.size();

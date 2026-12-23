@@ -8,7 +8,7 @@
 #   NAME       container name; its data volume is NAME-data
 #   IMAGE      server image from build-image.sh, e.g. copybench/tapstate:1b8c0e08
 #   PORT       service port, served on the host
-#   STORE_URI  the State Store MongoDB, e.g. mongodb://10.0.0.12:27017/?replicaSet=rs-store, as the
+#   STORE_URI  the State Store MongoDB, e.g. mongodb://<ip>:27017/?replicaSet=rs-store, as the
 #              server resolves it; databases tapstate_config$SUFFIX, tapstate_cache$SUFFIX and
 #              tapstate_views$SUFFIX are created there
 #   CREDS      output file for the first administrator's credentials
@@ -20,7 +20,7 @@
 #   CONNECTORS   directory holding mongodb-connector.jar (default ./connectors next to this script);
 #                fetched from the public connectors-preview release when missing
 # Example: install.sh copybench-ts copybench/tapstate:1b8c0e08 8080 \
-#            'mongodb://10.0.0.12:27017/?replicaSet=rs-store' "$HOME/copybench/creds.json"
+#            'mongodb://<ip>:27017/?replicaSet=rs-store' "$HOME/copybench/creds.json"
 set -eu
 N=$1; IMG=$2; PORT=$3; STORE_URI=$4; CREDS=$5
 NET=${NET:-host}

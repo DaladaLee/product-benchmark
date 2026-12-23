@@ -26,7 +26,7 @@ Every run starts from a clean cluster: each MongoDB node's data directory is wip
 Tapstate is reinstalled, and the OS page cache is dropped. Each node's reset check is saved with the run.
 
 **A, direct write.** Load the initial documents into the target. `copybench direct` builds every request in memory,
-opens its connections, then replays the backlog to the target. Only the replay is timed.
+has each worker ping the shared client pool, then replays the backlog to the target. Only the replay is timed.
 
 **B, Copy with SRS.**
 

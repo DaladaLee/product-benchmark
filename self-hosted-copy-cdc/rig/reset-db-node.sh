@@ -6,7 +6,7 @@
 # start mongod again exactly as the bench bootstrap does (image digest, command, bind mount, host network,
 # restart policy, nofile ulimit; recorded with docker inspect on a provisioned DB node) -> initiate the single-member
 # replica set rs-ROLE with this node's private address -> drop the OS page cache -> verify.
-# The last line is JSON: {"role","resetStartMs","databases","oplogFirstTs","state","ok"}. Exits 1 unless
+# The last line is JSON: {"role","resetStartMs","databases","oplogFirstTs","host","state","ok"}. Exits 1 unless
 # only admin/config/local exist, the oplog's first entry is not older than the reset and the member is PRIMARY.
 set -eu
 ROLE=${1:?usage: reset-db-node.sh source|store|target}

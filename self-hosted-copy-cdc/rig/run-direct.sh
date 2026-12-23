@@ -4,7 +4,7 @@
 # resets it) -> direct replay of the BACKLOG ops with DIRECT_CONCURRENCY workers and DIRECT_BATCH ops per bulk
 # write (timed by copybench) -> verify. Workload, writer shape, durability and endpoints come from
 # rig/params.env, shared with the Copy path; override a value with an environment variable.
-#   SOURCE_URI=... STORE_URI=... TARGET_URI='mongodb://10.0.0.4:27017/?replicaSet=rs-target' \
+#   SOURCE_URI=... STORE_URI=... TARGET_URI='mongodb://<ip>:27017/?replicaSet=rs-target' \
 #     sh rig/run-direct.sh direct-small-1
 # Writes OUT/LABEL/: load.json direct.json verify.json phases.jsonl opcounters.json summary.json. Exits non-zero when
 # the target is unreachable, a step fails or verify fails. Per-second samples are taken node-locally by
