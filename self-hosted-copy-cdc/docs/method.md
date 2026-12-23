@@ -34,19 +34,29 @@ has each worker ping the shared client pool, then replays the backlog to the tar
 2. Apply the pipeline ([`../tapstate/pipeline/copy.tap.yml`](../tapstate/pipeline/copy.tap.yml), `srs: true`) and
    start it. Copy snapshots the source into the target and switches to change capture. When the target holds every
    initial document, the pipeline has its state: target data, source resume token and SRS ring.
-3. Stop the pipeline and keep that state.
-4. Write the backlog to the source. This builds the lag that Copy must replay. Writing it while the pipeline is stopped
-   makes the backlog fixed and independent of how fast the source can be written.
-5. Resume the same pipeline. Only the time from the resume to the last write reaching the target is measured.
+3. Stop the pipeline and keep that state, then stop the whole Tapstate server (`docker stop`). Tapstate is measured
+   as one pipeline including SRS, so nothing of it may run while the backlog is written. Stopping the pipeline alone
+   is not enough: at revision 1b8c0e08 the pipeline-shared SRS capture keeps reading the source after a pipeline
+   stop and would take part of the backlog into SRS before the timer starts.
+4. Write the backlog to the source. This builds the lag that Copy must replay. Writing it while Tapstate is down
+   makes the backlog fixed and independent of how fast the source can be written. The SRS ring bounds in the store
+   are read before and after the prewrite; any ring that changed makes the run invalid.
+5. Start the server, wait until it is ready, and resume the same pipeline; a server restart alone does not resume
+   it, because its stored desired state is still STOPPED. The time from the server start to the last write
+   reaching the target is measured, so server startup, the SRS capture of the backlog and the replay all lie
+   inside it.
 
 ## Timing
 
 **A** times inside the writer with a monotonic clock: from the first request to the last acknowledgement.
 
-**B** has no single writer to time, so `rig/run-copy.sh` takes the wall clock just before the resume call. The timer
+**B** has no single writer to time, so `rig/run-copy.sh` takes the wall clock just before `docker start`. The timer
 stops at the first 100 ms poll where the target's `serverStatus` `opcounters.update` has grown by the backlog size,
 because each backlog op reaches the target as one update statement. The counter is counted when the statement runs,
-a few milliseconds before its journaled acknowledgement.
+a few milliseconds before its journaled acknowledgement. The headline is `startToMatchSeconds` and its ops/s. The
+summary also splits it into `startToReadyMs` (server start until a login works and the pipeline status reads
+STOPPED), `readyToResumeMs` (the resume call) and `resumeToMatchMs` (capture and replay), so the startup share can
+be read off.
 
 **Every poll during a timed phase is O(1).** It reads counters and never scans data. The full check runs only after
 the timer, and it fails the run on any mismatch. That check compares document count, `sum(seq)` and 1,000 sampled

@@ -90,7 +90,7 @@ def parse(run):
             adv = ev["advancedDuringPrewrite"]
             srs = ("yes" if ev["ok"] else "no") + (f", ring advanced during prewrite: {', '.join(adv)}" if adv else "")
         par = (s.get("parallelism") or {}).get("status", "missing")
-        row = {"path": COPY, "seconds": s["resumeToMatchSeconds"], "ops": s["opsPerSecond"],
+        row = {"path": COPY, "seconds": s["startToMatchSeconds"], "ops": s["opsPerSecond"],
                "verify": s["verify"] == "PASS", "srs": srs, "parallelism": par, "phase": "replay"}
     if writes:
         cmds = writes["updateCmds"]

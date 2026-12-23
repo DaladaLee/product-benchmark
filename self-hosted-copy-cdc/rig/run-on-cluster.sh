@@ -13,7 +13,7 @@
 # first failed step; a run whose reset verification failed is never started.
 # Environment: SIZE (small, medium or large, default small; rig/params.env maps it to INITIAL / BACKLOG on the runtime);
 #   COPYBENCH_JAVA_OPTS (passed to the runtime when set); RESULTS; ARTIFACTS (default ~/copybench/artifacts, holds TAPSTATE_TARBALL of rig/pins.env and
-#   mongodb-connector.jar for a runtime that lacks them); JOB_TIMEOUT_S (default 1800) per run.
+#   mongodb-connector.jar for a runtime that lacks them); JOB_TIMEOUT_S per run (default per SIZE, rig/params.env).
 set -eu
 ENV_ID=${1:?usage: run-on-cluster.sh ENV_ID A_LABEL B_LABEL}
 A=${2:?usage: run-on-cluster.sh ENV_ID A_LABEL B_LABEL}
@@ -21,9 +21,6 @@ B=${3:?usage: run-on-cluster.sh ENV_ID A_LABEL B_LABEL}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 RES=${RESULTS:-$HOME/copybench/results/$ENV_ID-$A-$B}
 ARTIFACTS=${ARTIFACTS:-$HOME/copybench/artifacts}
-JOB_TIMEOUT_S=${JOB_TIMEOUT_S:-1800}
-SIZE=${SIZE:-small}
-case $SIZE in small|medium|large) ;; *) echo "run-on-cluster: SIZE must be small, medium or large, got $SIZE" >&2; exit 2 ;; esac
 . "$ROOT/rig/pins.env"
 SID=$ENV_ID-$A-$B
 [ ! -e "$RES" ] || { echo "run-on-cluster: $RES already exists" >&2; exit 2; }
@@ -57,6 +54,7 @@ EOF
 SOURCE_URI="mongodb://$SOURCE_IP:27017/?replicaSet=rs-source"
 STORE_URI="mongodb://$STORE_IP:27017/?replicaSet=rs-store"
 TARGET_URI="mongodb://$TARGET_IP:27017/?replicaSet=rs-target"
+. "$ROOT/rig/params.env"   # SIZE (validated) and JOB_TIMEOUT_S
 log "start env=$ENV_ID size=$SIZE A=$A B=$B runtime=$RUNTIME_IP source=$SOURCE_IP store=$STORE_IP target=$TARGET_IP"
 
 # Ship the scripts and the harness jar (replaces ~/self-hosted-copy-cdc on each node).

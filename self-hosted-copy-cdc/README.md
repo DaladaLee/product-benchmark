@@ -2,7 +2,7 @@
 
 How much slower is Tapstate Copy at replaying a CDC backlog into MongoDB than a plain Java client writing the same
 operations to the same target? This folder is an A/B test: both sides apply the same seeded backlog (half inserts,
-half `$set` updates) to the same target state, and only the replay is timed. How the data is generated, how each path is driven and timed, and why: [docs/method.md](docs/method.md).
+half `$set` updates) to the same target state, and only the replay (for B: server start plus replay) is timed. How the data is generated, how each path is driven and timed, and why: [docs/method.md](docs/method.md).
 
 ## A and B
 
@@ -24,8 +24,8 @@ java -jar harness/target/copybench.jar direct --uri "$TARGET_URI" --db copybench
   --seed 42 --initial 30000 --backlog 30000 --concurrency 4 --batch 1024 --out direct.json
 ```
 
-**B: Tapstate Copy.** The backlog is written to the source while the pipeline is stopped; resuming Copy replays it
-through SRS to the target. B is defined by [`tapstate/pipeline/copy.tap.yml`](tapstate/pipeline/copy.tap.yml)
+**B: Tapstate Copy.** The backlog is written to the source while the whole Tapstate server is stopped; starting the
+server and resuming Copy replays it through SRS to the target. B is defined by [`tapstate/pipeline/copy.tap.yml`](tapstate/pipeline/copy.tap.yml)
 (connections in `source.tap.yml` and `target.tap.yml` next to it):
 
 ```yaml
@@ -122,17 +122,21 @@ sequenceDiagram
   TS->>T: snapshot initial documents
   S->>T: poll until estimatedDocumentCount = initial
   S->>TS: read the resolved plan, assert parallelism and batch
-  S->>TS: stop, keeping state
+  S->>TS: stop the pipeline, keeping state
+  S->>TS: docker stop (whole server, SRS capture included)
+  S->>ST: read SRS ring bounds (server down)
   S->>C: prewrite
   C->>SRC: backlog of inserts and partial $set updates
-  S->>ST: read SRS ring bounds (stop, before resume)
+  S->>ST: read SRS ring bounds again, any change fails the run
   S->>T: read write counters (before)
   S->>C: await-writes (background)
   C->>T: serverStatus: update counter baseline
   rect rgb(255, 235, 200)
-    Note over S,T: timed (resume call to first matching poll)
-    Note over S: timer starts just before the resume call
-    S->>TS: start (resume)
+    Note over S,T: timed (server start to first matching poll)
+    Note over S: timer starts just before the server start
+    S->>TS: docker start
+    S->>TS: poll until login works and the pipeline reads STOPPED (ready)
+    S->>TS: start the pipeline (resume)
     SRC->>TS: change stream
     TS->>ST: append to the SRS ring
     TS->>T: ordered bulk writes of $set upserts

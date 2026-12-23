@@ -3,17 +3,22 @@
 # One Copy CDC run against a running Tapstate server. All parameters come from rig/params.env.
 # The pipeline is copy_LABEL, the source db src_LABEL and the target db tgt_LABEL, so reruns need no reinstall.
 # Steps: load source -> connections + Copy pipeline (tapstate/pipeline/*.tap.yml) -> start -> target count == INITIAL
-#   -> stop retaining state -> prewrite BACKLOG -> resume -> await-writes -> full verify (untimed, must pass).
-# Timer: resume call -> first await-writes poll with BACKLOG more update statements (docs/method.md#timing).
-# Evidence: the store's SRS ring bounds at stop / before resume / after the replay,
+#   -> stop the pipeline retaining state -> stop the whole Tapstate server (container copybench-ts) -> prewrite
+#   BACKLOG -> start the server -> server ready -> resume the pipeline -> await-writes -> full verify (untimed).
+# Nothing of Tapstate runs during the prewrite, including the pipeline-shared SRS capture that a pipeline stop
+# leaves running at 1b8c0e08; any SRS ring that advances during the prewrite makes the run invalid.
+# Timer: server start -> first await-writes poll with BACKLOG more update statements (docs/method.md#timing);
+# the startup (start -> ready -> resume accepted) is reported separately inside it.
+# Evidence: the store's SRS ring bounds with the server down before and after the prewrite and after the replay,
 # the target mongod's write counters around the replay, the resolved plan parallelism and, with PROFILE=1, a
 # profile of the target db.
 # Writes OUT/LABEL/{summary.json,srs-evidence.json,plan.json,target-writes.json,await-writes.json,verify.json,
 # phases.jsonl,...}; exits 1 when the resolved plan's parallelism and batch are not verified equal to params.env,
-# await-writes times out, verify fails or the SRS check (no SRS ring in the store) fails.
+# an SRS ring advanced during the prewrite, the server is not ready in time, await-writes times out, verify fails
+# or the store holds no SRS ring.
 # Environment: SOURCE_URI, STORE_URI, TARGET_URI, TAPSTATE_API, TAPSTATE_CREDS, OUT, MONGOSH
 #   (see rig/params.env); COPYBENCH (default: java $COPYBENCH_JAVA_OPTS -jar <this repo>/harness/target/copybench.jar);
-#   PROFILE=1.
+#   PROFILE=1; TAPSTATE_CONTAINER (default copybench-ts, the name rig/reset-runtime.sh installs).
 set -eu
 LABEL=${1:?usage: run-copy.sh LABEL}
 case $LABEL in *[!a-z0-9_]*) echo "run-copy: LABEL must match [a-z0-9_]+" >&2; exit 2 ;; esac
@@ -22,6 +27,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/params.env"
 . "$HERE/lib.sh"
 PROFILE=${PROFILE:-0}
+TS_CONTAINER=${TAPSTATE_CONTAINER:-copybench-ts}
 PIPE=copy_$LABEL SRC_ID=src_$LABEL TGT_ID=tgt_$LABEL SRC_DB=src_$LABEL TGT_DB=tgt_$LABEL
 RUN=$OUT/$LABEL
 [ ! -e "$RUN" ] || { echo "run-copy: $RUN already exists" >&2; exit 2; }
@@ -66,9 +72,11 @@ SRS_BOUNDS='const r = {};
   return r;'
 srs_bounds() { mongo "$STORE_URI" "$SRS_BOUNDS"; }
 
-TOKEN=$(curl -sSf -H 'Content-Type: application/json' --data-binary @"$TAPSTATE_CREDS" "$TAPSTATE_API/auth/login" \
-  | sed -n 's/.*"token" *: *"\([^"]*\)".*/\1/p')
-[ -n "$TOKEN" ] || { echo "run-copy: login returned no token" >&2; exit 1; }
+login() { # prints a bearer token; fails while the server does not answer
+  curl -sSf -H 'Content-Type: application/json' --data-binary @"$TAPSTATE_CREDS" "$TAPSTATE_API/auth/login" 2>/dev/null \
+    | sed -n 's/.*"token" *: *"\([^"]*\)".*/\1/p' | grep .
+}
+TOKEN=$(login) || { echo "run-copy: login returned no token" >&2; exit 1; }
 
 echo "== load $INITIAL docs into $SRC_DB"
 copybench load "$SRC_URI" "$SRC_DB" load.json
@@ -116,23 +124,42 @@ EOF
   echo "run-copy: parallelism not verified, see $RUN/plan.json" >&2; exit 1; }
 echo "run-copy: parallelism verified (see $RUN/plan.json)"
 
-echo "== stop retaining state, prewrite $BACKLOG ops"
+echo "== stop the pipeline retaining state, stop the Tapstate server, prewrite $BACKLOG ops"
 api POST "/api/pipelines/$PIPE:stop" '{"purgeState":false}' > /dev/null
 wait_for "pipeline STOPPED" 'api GET "/api/pipelines/$PIPE/status" | grep -q "\"state\":\"STOPPED\""'
-SRS_AT_STOP=$(srs_bounds)
+# The pipeline stop keeps the pipeline-shared SRS capture running, so the whole server goes down for the prewrite.
+docker stop -t 60 "$TS_CONTAINER" > /dev/null
+[ "$(docker inspect -f '{{.State.Running}}' "$TS_CONTAINER")" = false ] || { echo "run-copy: $TS_CONTAINER still running" >&2; exit 1; }
+SRS_SERVER_DOWN=$(srs_bounds)
 copybench prewrite "$SRC_URI" "$SRC_DB" prewrite.json
+SRS_AFTER_PREWRITE=$(srs_bounds)
+
+# srs_evidence [AFTER_REPLAY-JSON]: RUN/srs-evidence.json; advancedDuringPrewrite lists every ring that differs
+# between the server stop and the end of the prewrite (a ring appearing or vanishing counts too).
+srs_evidence() {
+  SRS_SERVER_DOWN=$SRS_SERVER_DOWN SRS_AFTER_PREWRITE=$SRS_AFTER_PREWRITE SRS_AFTER_REPLAY=${1:-null} python3 - "$RUN" <<'EOF'
+import json, os, sys
+e = os.environ
+down, pre, after = (json.loads(e[k]) for k in ("SRS_SERVER_DOWN", "SRS_AFTER_PREWRITE", "SRS_AFTER_REPLAY"))
+advanced = sorted(k for k in set(down) | set(pre) if down.get(k) != pre.get(k))
+json.dump({"serverDown": down, "afterPrewrite": pre, "afterReplay": after, "rings": len(after or {}),
+           "advancedDuringPrewrite": advanced, "ok": bool(after) and not advanced},
+          open(f"{sys.argv[1]}/srs-evidence.json", "w"), indent=2)
+print("ADVANCED" if advanced else "UNCHANGED")
+EOF
+}
+[ "$(srs_evidence)" = UNCHANGED ] || { echo "run-copy: invalid run, an SRS ring advanced during the prewrite, see $RUN/srs-evidence.json" >&2; exit 1; }
+[ "$SRS_SERVER_DOWN" != '{}' ] || { echo "run-copy: the store holds no SRS ring, see $RUN/srs-evidence.json" >&2; exit 1; }
 
 # Target-side write counters (rig/lib.sh); PROFILE=1 also profiles the target db.
 BEFORE=$(mongo "$TARGET_URI" "$COUNTERS")
 [ "$PROFILE" != 1 ] || mongo "$TARGET_URI" "const d = db.getSiblingDB('$TGT_DB'); d.setProfilingLevel(0); d.system.profile.drop();
   d.createCollection('system.profile', {capped: true, size: 1024 * 1024 * 1024}); return d.setProfilingLevel(2).ok;" > /dev/null
 
-SRS_BEFORE_RESUME=$(srs_bounds)
-
-echo "== resume"
-# await-writes reads its update-counter baseline, then creates READY; nothing writes to the target until the resume
-# call below, so the baseline holds. On path B every backlog op reaches the target as one update statement (an
-# upsert with $set), so BACKLOG statements mark the end of the replay.
+echo "== start the Tapstate server, resume"
+# await-writes reads its update-counter baseline, then creates READY; nothing writes to the target until the server
+# is started below, so the baseline holds. On path B every backlog op reaches the target as one update statement
+# (an upsert with $set), so BACKLOG statements mark the end of the replay.
 READY=$RUN/await-writes.ready
 # shellcheck disable=SC2086
 $COPYBENCH await-writes --uri "$TARGET_URI" --expect-updates "$BACKLOG" --ready-file "$READY" \
@@ -140,8 +167,18 @@ $COPYBENCH await-writes --uri "$TARGET_URI" --expect-updates "$BACKLOG" --ready-
 AWAIT_PID=$!
 wait_for "await-writes baseline" '[ -e "$READY" ] || ! kill -0 "$AWAIT_PID" 2>/dev/null'
 [ -e "$READY" ] || { wait "$AWAIT_PID" || true; echo "run-copy: await-writes exited before its baseline" >&2; exit 1; }
-RESUME_MS=$(now_ms)
+START_MS=$(now_ms)
+docker start "$TS_CONTAINER" > /dev/null
+# Ready: a login succeeds and the pipeline's status reads STOPPED again. A restart does not resume the pipeline:
+# its stored desired intent is STOPPED and the converger drives the actual state toward it.
+DEADLINE=$(( START_MS + TIMEOUT_S * 1000 ))
+until TOKEN=$(login) && api GET "/api/pipelines/$PIPE/status" 2>/dev/null | grep -q '"state":"STOPPED"'; do
+  [ "$(now_ms)" -le "$DEADLINE" ] || { echo "run-copy: Tapstate server not ready after $TIMEOUT_S s" >&2; exit 1; }
+  sleep 0.2
+done
+READY_MS=$(now_ms)
 api POST "/api/pipelines/$PIPE:start" > /dev/null
+RESUME_MS=$(now_ms)
 AWAIT_RC=0
 wait "$AWAIT_PID" || AWAIT_RC=$?
 [ "$AWAIT_RC" = 0 ] || { echo "run-copy: await-writes failed (exit $AWAIT_RC), see $RUN/await-writes.json" >&2; exit 1; }
@@ -167,25 +204,14 @@ mongo "$TARGET_URI" "const b = $BEFORE; const a = $AFTER; const delta = {};
   for (const op of ['update', 'insert', 'delete']) { const x = p.findOne({op: op}); if (x && examples.length < 3) examples.push(EJSON.stringify({op: x.op, command: x.command}).slice(0, 400)); }
   return {byOp: byOp, updates: u, examples: examples};" > "$RUN/target-profile.json"
 
-# A ring that advanced between stop and resume took prewrite ops into SRS while the pipeline was stopped; it is
-# recorded (ringAdvancedDuringPrewrite), not failed: at 1b8c0e08 the pipeline-shared mcp ring keeps capturing
-# after stop. The check fails only when the store holds no SRS ring at all.
-SRS_AT_STOP=$SRS_AT_STOP SRS_BEFORE_RESUME=$SRS_BEFORE_RESUME SRS_AFTER_REPLAY=$SRS_AFTER_REPLAY python3 - "$RUN" <<'EOF'
-import json, os, sys
-e = os.environ
-stop, before, after = (json.loads(e[k]) for k in ("SRS_AT_STOP", "SRS_BEFORE_RESUME", "SRS_AFTER_REPLAY"))
-advanced = sorted(k for k in before if before[k] != stop.get(k))
-json.dump({"atStop": stop, "beforeResume": before, "afterReplay": after, "rings": len(after),
-           "advancedDuringPrewrite": advanced, "ringAdvancedDuringPrewrite": bool(advanced), "ok": bool(after)},
-          open(f"{sys.argv[1]}/srs-evidence.json", "w"), indent=2)
-EOF
+srs_evidence "$SRS_AFTER_REPLAY" > /dev/null
 
-# Phase bounds: the load, the untimed prewrite and the timed replay (resume -> await-writes first match).
+# Phase bounds: the load, the untimed prewrite and the timed start + replay (server start -> await-writes first match).
 write_phases "$RUN" load prewrite
-printf '{"phase": "replay", "start": %s, "end": %s}\n' "$RESUME_MS" "$MATCH_MS" >> "$RUN/phases.jsonl"
+printf '{"phase": "replay", "start": %s, "end": %s}\n' "$START_MS" "$MATCH_MS" >> "$RUN/phases.jsonl"
 SRS_OK=$(python3 -c 'import json,sys; print(str(json.load(open(sys.argv[1]))["ok"]).lower())' "$RUN/srs-evidence.json")
 
-SECONDS_X=$(awk -v a="$RESUME_MS" -v b="$MATCH_MS" 'BEGIN { printf "%.3f", (b - a) / 1000 }')
+SECONDS_X=$(awk -v a="$START_MS" -v b="$MATCH_MS" 'BEGIN { printf "%.3f", (b - a) / 1000 }')
 OPS=$(awk -v n="$BACKLOG" -v s="$SECONDS_X" 'BEGIN { printf "%.1f", n / s }')
 VERIFY=$([ "$RC" = 0 ] && echo PASS || echo FAIL)
 # The counter reached BACKLOG (await-writes passed) but the final state is wrong, e.g. replayed ops counted twice:
@@ -195,7 +221,9 @@ cat > "$RUN/summary.json" <<EOF
 {"label": "$LABEL", "pipeline": "$PIPE", "sourceDb": "$SRC_DB", "targetDb": "$TGT_DB",
  "params": {"seed": $SEED, "initial": $INITIAL, "backlog": $BACKLOG, "insertRatio": $INSERT_RATIO,
    "updateFields": "$UPDATE_FIELDS", "writeConcern": "$WRITE_CONCERN", "journal": $JOURNAL},
- "resumeEpochMs": $RESUME_MS, "matchEpochMs": $MATCH_MS, "resumeToMatchSeconds": $SECONDS_X, "opsPerSecond": $OPS,
+ "startEpochMs": $START_MS, "readyEpochMs": $READY_MS, "resumeEpochMs": $RESUME_MS, "matchEpochMs": $MATCH_MS,
+ "startToMatchSeconds": $SECONDS_X, "opsPerSecond": $OPS, "startToReadyMs": $((READY_MS - START_MS)),
+ "readyToResumeMs": $((RESUME_MS - READY_MS)), "resumeToMatchMs": $((MATCH_MS - RESUME_MS)),
  "timerEnd": "await-writes.json firstMatchEpochMs", "awaitWrites": $(cat "$RUN/await-writes.json"),
  "verify": "$VERIFY", "verifyNote": $COUNTER_NOTE, "srsOk": $SRS_OK, "srsEvidence": "srs-evidence.json",
  "parallelism": {"status": "verified", "sink": $SINK_PARALLELISM, "sinkBatch": $SINK_BATCH, "source": $SOURCE_PARALLELISM},
