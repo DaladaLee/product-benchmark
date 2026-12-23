@@ -1,0 +1,66 @@
+# copybench harness
+
+One deterministic MongoDB workload for both benchmark paths: direct writes to the target, and Tapstate Copy CDC
+(load and prewrite the source, then verify the target). It is written in Java, like Tapstate, so both paths share the
+same JVM benchmarking and profiling tools.
+
+## Build
+
+```sh
+docker run --rm -v "$PWD":/src -v copybench-m2:/root/.m2 -w /src maven:3.9-eclipse-temurin-21 mvn -q -B package
+```
+
+Output: `target/copybench.jar` (JDK 21, MongoDB sync driver 5.x).
+
+## Commands
+
+```sh
+java -jar target/copybench.jar <command> --uri U [--db copybench] [--coll items] \
+  --seed S --initial N --backlog M [options] [--out result.json]
+```
+
+| Command | What it does |
+| --- | --- |
+| `load` | Drops the collection and inserts the `N` initial documents. Untimed setup. |
+| `prewrite` | Applies the `M` backlog ops in trace order as ordered client-level bulk writes (`MongoClient.bulkWrite`, MongoDB 8.0+), so mixed inserts and updates travel in one command per `--batch` ops. Untimed. Requires a freshly loaded collection. |
+| `direct` | Builds and BSON-encodes every write model first, then times the replay: ops are partitioned by key across `--concurrency` workers (each key stays in one worker, in trace order), each worker sends ordered bulk writes of `--batch` ops. The monotonic timer starts just before the first submission and stops at the last acknowledgement. Requires a freshly loaded collection. |
+| `verify` | Checks document count, `sum(seq)` and a deterministic sample of 1000 documents field by field. Exit 1 on mismatch. With `--wait` it polls count and `sum(seq)` until they match or `--timeout-s` passes. |
+
+Every write is checked against its acknowledgement: inserted, matched and modified counts must equal the batch, so a
+duplicate or already-applied write fails the run. Exit codes: 0 pass, 1 failure, 2 usage error.
+
+## Parameters
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `--seed` | required | Same seed, same initial data and trace. |
+| `--initial` / `--backlog` | required | Initial document count / backlog op count. |
+| `--insert-ratio` | `0.5` | Probability that a backlog op inserts a new document; otherwise it updates a uniformly chosen existing one. |
+| `--update-fields` | `small` | `small` sets `seq` and `note`; `full` also replaces `payload`. |
+| `--batch` | `1024`, prewrite `10000` | Ops per bulk write (load, prewrite, direct). |
+| `--concurrency` | `4` | Direct workers. Only valid for `direct`. |
+| `--write-concern` / `--journal` | `majority` / `true` | Applied to every write of load, prewrite and direct. |
+| `--wait`, `--timeout-s`, `--poll-ms` | off, `600`, `1000` | Verify polling. |
+
+Batch 1024 and concurrency 4 equal Tapstate's Copy sink defaults at revision 1b8c0e08.
+
+Documents are about 1 KB: `{_id: int64, seq: int64, group: 0..999, note: 32 hex, payload: 920 hex}`. Keys are unique
+random-looking signed 64-bit values. Initial documents have `seq` 0 and backlog op `i` writes `seq` `i + 1`, so `seq`
+only grows per key and the final `sum(seq)` is reached only once every op has landed. Direct keeps all encoded write
+models in memory, about 1 KB per op, so size the JVM heap (`-Xmx`) for large backlogs; prewrite holds one batch.
+
+## Result JSON (`--out`)
+
+- Parameters: `command`, `db`, `coll`, `hosts`, `seed`, `initial`, `backlog`, `insertRatio`, `updateFields`, `batch`,
+  `concurrency`, `writeConcern {w, j}`, and for verify `wait`, `timeoutSeconds`, `pollMillis`.
+- Trace: `ops {inserts, updates, total}`, `traceSha256` (digest of every op), `expected {count, sumSeq}`.
+- Environment: `serverVersion`, `javaVersion`.
+- Timing: `startEpochMs`, `endEpochMs`, `elapsedSeconds`; `requests` (bulk calls) for prewrite and direct;
+  `opsPerSecond` (logical ops) for direct.
+- Verify: `observed {count, sumSeq}`, `sample {checked, bad, examples}`; with `--wait` also `polls`,
+  `firstMatchEpochMs` (end of the first matching poll), `lastMismatchEpochMs` (start of the last mismatching poll,
+  null if the first poll matched) and `timedOut`.
+- `passed` for every command.
+
+Stdout gets one summary line, for example
+`direct PASS ops=30000 opsPerSecond=... elapsed=...s seed=42 ... trace=789d18601483`.
