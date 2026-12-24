@@ -158,7 +158,7 @@ Why each timer starts and stops where it does: [docs/method.md](docs/method.md#t
 | --- | --- |
 | `harness/` | copybench: the A writer (`direct`) and the shared harness commands (`load`, `prewrite`, `verify`, `await-writes`). |
 | `tapstate/` | B: pipeline YAML (`pipeline/`), server image build and on-prem install. |
-| `rig/` | Harness scripts: shared parameters (`params.env`), one run per path, node reset, per-second sampling, the cluster runner and the results renderer. |
+| `rig/` | Harness scripts: shared parameters (`params.env`), one run per path, node reset, per-second sampling, the pair and campaign runners on the Bench Host and the results renderer. |
 | `docs/` | Method (what is timed and why) and lessons (problems solved while building the benchmark). |
 
 ## Running
@@ -180,7 +180,14 @@ DB node `sh rig/reset-db-node.sh <role>`; on the runtime `sh rig/reset-runtime.s
 `sh rig/reset-runtime.sh install` after resetting the DB nodes again, then `sh rig/run-copy.sh` (B), with the URIs
 of `rig/params.env` set; optionally `rig/sample-node-start.sh` / `sample-node-stop.sh` on every node.
 
-On the Bench Host:
+On the Bench Host, a whole campaign on a fresh cluster (lease, wait until ready, run each round's pairs in order,
+render the tables, release; it stops at the first failed pair and releases the cluster on every exit):
+
+```sh
+sh rig/run-campaign.sh 2h 3 small medium
+```
+
+or one pair on a cluster that is already ready:
 
 ```sh
 sh rig/run-on-cluster.sh <env-id> a_small_1 b_small_1
