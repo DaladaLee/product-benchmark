@@ -36,8 +36,9 @@ has each worker ping the shared client pool, then replays the backlog to the tar
    initial document, the pipeline has its state: target data, source resume token and SRS ring.
 3. Stop the pipeline and keep that state, then stop the whole Tapstate server (`docker stop`). Tapstate is measured
    as one pipeline including SRS, so nothing of it may run while the backlog is written. Stopping the pipeline alone
-   is not enough: at revision 1b8c0e08 the pipeline-shared SRS capture keeps reading the source after a pipeline
-   stop and would take part of the backlog into SRS before the timer starts.
+   is not enough: at revision 1b8c0e08 the source connection keeps its own SRS capture (a `mode: cdc` source with SRS on by
+   default captures whether or not a pipeline consumes it), which would take part of the backlog into SRS before the
+   timer starts.
 4. Write the backlog to the source. This builds the lag that Copy must replay. Writing it while Tapstate is down
    makes the backlog fixed and independent of how fast the source can be written. The SRS ring bounds in the store
    are read before and after the prewrite; any ring that changed makes the run invalid.

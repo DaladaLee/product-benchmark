@@ -5,8 +5,8 @@
 # Steps: load source -> connections + Copy pipeline (tapstate/pipeline/*.tap.yml) -> start -> target count == INITIAL
 #   -> stop the pipeline retaining state -> stop the whole Tapstate server (container copybench-ts) -> prewrite
 #   BACKLOG -> start the server -> server ready -> resume the pipeline -> await-writes -> full verify (untimed).
-# Nothing of Tapstate runs during the prewrite, including the pipeline-shared SRS capture that a pipeline stop
-# leaves running at 1b8c0e08; any SRS ring that advances during the prewrite makes the run invalid.
+# Nothing of Tapstate runs during the prewrite, including the source connection's own SRS capture, which a pipeline
+# stop leaves running at 1b8c0e08; any SRS ring that advances during the prewrite makes the run invalid.
 # Timer: server start -> first await-writes poll with BACKLOG more update statements (docs/method.md#timing);
 # the startup (start -> ready -> resume accepted) is reported separately inside it.
 # Evidence: the store's SRS ring bounds with the server down before and after the prewrite, on every await-writes poll
@@ -128,7 +128,7 @@ echo "run-copy: parallelism verified (see $RUN/plan.json)"
 echo "== stop the pipeline retaining state, stop the Tapstate server, prewrite $BACKLOG ops"
 api POST "/api/pipelines/$PIPE:stop" '{"purgeState":false}' > /dev/null
 wait_for "pipeline STOPPED" 'api GET "/api/pipelines/$PIPE/status" | grep -q "\"state\":\"STOPPED\""'
-# The pipeline stop keeps the pipeline-shared SRS capture running, so the whole server goes down for the prewrite.
+# The source connection keeps capturing after a pipeline stop, so the whole server goes down for the prewrite.
 docker stop -t 60 "$TS_CONTAINER" > /dev/null
 [ "$(docker inspect -f '{{.State.Running}}' "$TS_CONTAINER")" = false ] || { echo "run-copy: $TS_CONTAINER still running" >&2; exit 1; }
 SRS_SERVER_DOWN=$(srs_bounds)
