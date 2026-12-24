@@ -1,7 +1,7 @@
 version: tapstate/v1
 kind: pipeline
 id: ${PIPE}
-source: { id: ${SRC_ID}, srs: true, nodeConfig: { preImage: true } }
+source: { id: ${SRC_ID}, srs: true }
 settings: {read_mode: snapshot_and_cdc}
 serve:
   from: /.*/

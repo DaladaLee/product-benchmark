@@ -32,8 +32,12 @@ has each worker ping the shared client pool, then replays the backlog to the tar
 
 1. Load the initial documents into the source.
 2. Apply the pipeline ([`../tapstate/pipeline/copy.tap.yml`](../tapstate/pipeline/copy.tap.yml), `srs: true`) and
-   start it. Copy snapshots the source into the target and switches to change capture. When the target holds every
-   initial document, the pipeline has its state: target data, source resume token and SRS ring.
+   start it. Copy snapshots the source into the target and switches to change capture. The capture starts from a
+   position taken before the snapshot, which the MongoDB connector rounds down to the whole second, so it can capture
+   the last second of the initial load again; Tapstate delivers at least once and the upsert sink absorbs this
+   overlap. The pipeline has its state once the target holds every initial document and every event captured so
+   far: update statements on the target reach the initial count plus the ring's events, with the ring no longer
+   growing.
 3. Stop the pipeline and keep that state, then stop the whole Tapstate server (`docker stop`). Tapstate is measured
    as one pipeline including SRS, so nothing of it may run while the backlog is written. Stopping the pipeline alone
    is not enough: at revision 1b8c0e08 the source connection keeps its own SRS capture (a `mode: cdc` source with SRS on by
@@ -41,7 +45,9 @@ has each worker ping the shared client pool, then replays the backlog to the tar
    timer starts.
 4. Write the backlog to the source. This builds the lag that Copy must replay. Writing it while Tapstate is down
    makes the backlog fixed and independent of how fast the source can be written. The SRS ring bounds in the store
-   are read before and after the prewrite; any ring that changed makes the run invalid.
+   are read before and after the prewrite; any ring that changed makes the run invalid. After the replay, the rings
+   must have grown by exactly the backlog size: anything else means a second capture or snapshot-phase events
+   replayed inside the timer, and the run is invalid.
 5. Start the server, wait until it is ready, and resume the same pipeline; a server restart alone does not resume
    it, because its stored desired state is still STOPPED. The time from the server start to the last write
    reaching the target is measured, so server startup, the SRS capture of the backlog and the replay all lie

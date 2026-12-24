@@ -4,4 +4,4 @@ id: ${SRC_ID}
 connector: mongodb
 mode: cdc
 tables: [${COLL}]
-config: {uri: '${SRC_URI}', preImage: true}
+config: {uri: '${SRC_URI}'}

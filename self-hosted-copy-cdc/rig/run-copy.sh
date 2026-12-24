@@ -3,7 +3,7 @@
 # One Copy CDC run against a running Tapstate server. All parameters come from rig/params.env.
 # The pipeline is copy_LABEL, the source db src_LABEL and the target db tgt_LABEL, so reruns need no reinstall.
 # Steps: load source -> connections + Copy pipeline (tapstate/pipeline/*.tap.yml) -> start -> target count == INITIAL
-#   -> stop the pipeline retaining state -> stop the whole Tapstate server (container copybench-ts) -> prewrite
+#   -> every event the SRS ring captured during the snapshot has reached the target -> stop the pipeline retaining state -> stop the whole Tapstate server (container copybench-ts) -> prewrite
 #   BACKLOG -> start the server -> server ready -> resume the pipeline -> await-writes -> full verify (untimed).
 # Nothing of Tapstate runs during the prewrite, including the source connection's own SRS capture, which a pipeline
 # stop leaves running at 1b8c0e08; any SRS ring that advances during the prewrite makes the run invalid.
@@ -15,7 +15,7 @@
 # profile of the target db.
 # Writes OUT/LABEL/{summary.json,srs-evidence.json,srs-timeline.jsonl,plan.json,target-writes.json,await-writes.json,
 # verify.json,phases.jsonl,...}; exits 1 when the resolved plan's parallelism and batch are not verified equal to params.env,
-# an SRS ring advanced during the prewrite, the server is not ready in time, await-writes times out, verify fails
+# an SRS ring advanced during the prewrite or by other than BACKLOG during the replay, the server is not ready in time, await-writes times out, verify fails
 # or the store holds no SRS ring.
 # Environment: SOURCE_URI, STORE_URI, TARGET_URI, TAPSTATE_API, TAPSTATE_CREDS, OUT, MONGOSH
 #   (see rig/params.env); COPYBENCH (default: java $COPYBENCH_JAVA_OPTS -jar <this repo>/harness/target/copybench.jar);
@@ -72,6 +72,9 @@ SRS_BOUNDS='const r = {};
   }
   return r;'
 srs_bounds() { mongo "$STORE_URI" "$SRS_BOUNDS"; }
+# Events in all rings (largestSequence + 1 each; an empty ring is -1) and the target mongod's update statements.
+ring_events() { srs_bounds | python3 -c 'import json, sys; print(sum(v + 1 for v in json.load(sys.stdin).values()))'; }
+target_updates() { mongo "$TARGET_URI" 'return Number(db.adminCommand({serverStatus: 1}).opcounters.update);'; }
 
 login() { # prints a bearer token; fails while the server does not answer
   curl -sSf -H 'Content-Type: application/json' --data-binary @"$TAPSTATE_CREDS" "$TAPSTATE_API/auth/login" 2>/dev/null \
@@ -81,7 +84,6 @@ TOKEN=$(login) || { echo "run-copy: login returned no token" >&2; exit 1; }
 
 echo "== load $INITIAL docs into $SRC_DB"
 copybench load "$SRC_URI" "$SRC_DB" load.json
-mongo "$SOURCE_URI" "return db.getSiblingDB('$SRC_DB').runCommand({collMod: '$COLL', changeStreamPreAndPostImages: {enabled: true}}).ok;"
 
 echo "== connections + pipeline $PIPE"
 # The connection and pipeline documents live in tapstate/pipeline/; ${VAR} placeholders are filled from this
@@ -95,13 +97,28 @@ SRC_YML=$(render source.tap.yml)
 TGT_YML=$(render target.tap.yml)
 PIPE_YML=$(render copy.tap.yml)
 api POST /api/artifacts:apply "{\"drafts\":[{\"source\":\"source.tap.yml\",\"content\":\"$SRC_YML\"},{\"source\":\"target.tap.yml\",\"content\":\"$TGT_YML\"}]}"; echo
-api POST /api/connections:discover-schema "{\"id\":\"$SRC_ID\",\"connectorId\":\"mongodb\",\"settings\":{\"uri\":\"$SRC_URI\",\"preImage\":true}}" > /dev/null
+api POST /api/connections:discover-schema "{\"id\":\"$SRC_ID\",\"connectorId\":\"mongodb\",\"settings\":{\"uri\":\"$SRC_URI\"}}" > /dev/null
 api POST /api/artifacts:apply "{\"drafts\":[{\"source\":\"source.tap.yml\",\"content\":\"$SRC_YML\"},{\"source\":\"target.tap.yml\",\"content\":\"$TGT_YML\"},{\"source\":\"pipeline.tap.yml\",\"content\":\"$PIPE_YML\"}]}"; echo
 api GET "/api/pipelines/$PIPE" | grep -q '"srs":true' || { echo "run-copy: pipeline $PIPE lacks srs: true" >&2; exit 1; }
 
 echo "== snapshot"
+UPDATES_AT_START=$(target_updates)
 api POST "/api/pipelines/$PIPE:start" > /dev/null
 wait_for "target count $INITIAL" '[ "$(target_count)" = "$INITIAL" ]'
+
+# The change capture starts from a position sampled before the snapshot's first row, which the MongoDB connector
+# truncates to the whole second, so it can capture the initial load's last second again; the upsert sink absorbs
+# the overlap (SnapshotPhase at 1b8c0e08). Those events do not change the document count, so wait until all of
+# them reached the target too: update statements since the start >= INITIAL + ring events, with the ring unchanged
+# since the previous poll. Otherwise they would be replayed after the restart and counted towards the backlog.
+DRAIN_EVENTS=-1
+drained() {
+  e=$(ring_events) u=$(( $(target_updates) - UPDATES_AT_START ))
+  [ "$e" = "$DRAIN_EVENTS" ] && [ "$u" -ge $((INITIAL + e)) ] && return 0
+  DRAIN_EVENTS=$e; return 1
+}
+wait_for "snapshot-phase SRS events on the target" drained
+echo "run-copy: snapshot phase drained, $DRAIN_EVENTS SRS events captured during the snapshot reached the target"
 
 # Parallelism assertion, before the timer: GET /api/pipelines/<id>/status carries plan.nodes[] with each node's
 # effective parallelism and batch.maxRecords (PipelineObservationApiTest at 1b8c0e08). The run's plan is fixed
@@ -138,13 +155,16 @@ SRS_AFTER_PREWRITE=$(srs_bounds)
 # srs_evidence [AFTER_REPLAY-JSON]: RUN/srs-evidence.json; advancedDuringPrewrite lists every ring that differs
 # between the server stop and the end of the prewrite (a ring appearing or vanishing counts too).
 srs_evidence() {
-  SRS_SERVER_DOWN=$SRS_SERVER_DOWN SRS_AFTER_PREWRITE=$SRS_AFTER_PREWRITE SRS_AFTER_REPLAY=${1:-null} python3 - "$RUN" <<'EOF'
+  SRS_SERVER_DOWN=$SRS_SERVER_DOWN SRS_AFTER_PREWRITE=$SRS_AFTER_PREWRITE SRS_AFTER_REPLAY=${1:-null} \
+    DRAIN_EVENTS=$DRAIN_EVENTS BACKLOG=$BACKLOG python3 - "$RUN" <<'EOF'
 import json, os, sys
 e = os.environ
 down, pre, after = (json.loads(e[k]) for k in ("SRS_SERVER_DOWN", "SRS_AFTER_PREWRITE", "SRS_AFTER_REPLAY"))
 advanced = sorted(k for k in set(down) | set(pre) if down.get(k) != pre.get(k))
-json.dump({"serverDown": down, "afterPrewrite": pre, "afterReplay": after, "rings": len(after or {}),
-           "advancedDuringPrewrite": advanced, "ok": bool(after) and not advanced},
+replay = sum(after.values()) - sum(pre.values()) if after else None
+json.dump({"snapshotPhaseEvents": int(e["DRAIN_EVENTS"]), "serverDown": down, "afterPrewrite": pre,
+           "afterReplay": after, "rings": len(after or {}), "advancedDuringPrewrite": advanced,
+           "advancedDuringReplay": replay, "ok": bool(after) and not advanced and replay == int(e["BACKLOG"])},
           open(f"{sys.argv[1]}/srs-evidence.json", "w"), indent=2)
 print("ADVANCED" if advanced else "UNCHANGED")
 EOF

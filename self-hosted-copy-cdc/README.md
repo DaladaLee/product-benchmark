@@ -33,7 +33,7 @@ server and resuming Copy replays it through SRS to the target. B is defined by [
 version: tapstate/v1
 kind: pipeline
 id: ${PIPE}
-source: { id: ${SRC_ID}, srs: true, nodeConfig: { preImage: true } }
+source: { id: ${SRC_ID}, srs: true }
 settings: {read_mode: snapshot_and_cdc}
 serve:
   from: /.*/
@@ -122,6 +122,7 @@ sequenceDiagram
   S->>TS: apply tapstate/pipeline/*.tap.yml, start
   TS->>T: snapshot initial documents
   S->>T: poll until estimatedDocumentCount = initial
+  S->>T: poll until update statements >= initial + SRS ring events (capture overlap with the snapshot applied)
   S->>TS: read the resolved plan, assert parallelism and batch
   S->>TS: stop the pipeline, keeping state
   S->>TS: docker stop (whole server, SRS capture included)
@@ -144,7 +145,7 @@ sequenceDiagram
     C->>T: serverStatus every 100 ms (O(1))
     Note over C: timer stops at the first poll where update statements reached the backlog size
   end
-  S->>ST: read SRS ring bounds (after)
+  S->>ST: read SRS ring bounds (after), growth other than the backlog size fails the run
   S->>C: verify (count, sum(seq), 1000 sampled documents), untimed
   S->>T: read write counters (after)
 ```
