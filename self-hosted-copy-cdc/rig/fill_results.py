@@ -11,7 +11,7 @@ Clean state: reset-*.json files in the run dir holding the last JSON line of res
 reinstall, reset-runtime.sh (all "ok": true).
 A run is valid when verify passed and clean state is verified; invalid runs are listed with the reason.
 B rows split the timed seconds into start->ready, ready->resume and resume->last write and, from srs-timeline.jsonl,
-give when the SRS rings and when the target first reached the backlog size, all relative to the server start.
+give when every SRS ring and when the target first reached the backlog size, all relative to the server start.
 """
 import argparse
 import glob
@@ -74,9 +74,9 @@ def cpu(run, phase):
 
 
 def timeline(run, s):
-    """Seconds from server start to the first poll where the rings had appended BACKLOG sequences (summed over
-    rings, counted from the first poll, which precedes the server start) and where the target had BACKLOG update
-    statements; None when the run has no timeline, "not reached" when a threshold was never met."""
+    """Seconds from server start to the first poll where every ring had appended BACKLOG sequences (counted from
+    the first poll, which precedes the server start; a pipeline with its own capture has a second ring holding the
+    same changes, so the rings are not summed) and where the target had BACKLOG update statements; None when the run has no timeline, "not reached" when a threshold was never met."""
     path = os.path.join(run, "srs-timeline.jsonl")
     if not os.path.exists(path):
         return None
@@ -94,7 +94,7 @@ def timeline(run, s):
     def appended(x):
         if x["rings"].keys() != base.keys():
             raise SystemExit(f"{path}: ring set changed at t={x['t']}: {sorted(x['rings'])} vs {sorted(base)}")
-        return sum(x["rings"][k] - base[k] for k in base)
+        return min(x["rings"][k] - base[k] for k in base)
 
     return {"rings": first(lambda x: appended(x) >= backlog), "target": first(lambda x: x["targetUpdates"] >= backlog)}
 

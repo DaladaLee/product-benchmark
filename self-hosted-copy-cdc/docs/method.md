@@ -64,8 +64,8 @@ a few milliseconds before its journaled acknowledgement. The headline is `startT
 summary also splits it into `startToReadyMs` (server start until a login works and the pipeline status reads
 STOPPED), `readyToResumeMs` (the resume call) and `resumeToMatchMs` (capture and replay), so the startup share can
 be read off. Each poll also reads every SRS ring's `largestSequence` in the store (`srs-timeline.jsonl`, one line per poll:
-`t`, `targetUpdates`, `rings`). The results table gives, relative to the server start, when the rings had appended
-the backlog size (summed over rings since the first poll: capture and SRS append done) and when the target had.
+`t`, `targetUpdates`, `rings`). The results table gives, relative to the server start, when every ring had appended
+the backlog size since the first poll (capture and SRS append done; a second ring holds the same changes, so rings are not summed) and when the target had.
 
 **Every poll during a timed phase is O(1).** It reads counters and a few ring documents by `_id`, and never scans data. The full check runs only after
 the timer, and it fails the run on any mismatch. That check compares document count, `sum(seq)` and 1,000 sampled
