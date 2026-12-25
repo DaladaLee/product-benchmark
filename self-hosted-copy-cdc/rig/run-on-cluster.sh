@@ -1,8 +1,9 @@
 #!/bin/sh
 # run-on-cluster.sh ENV_ID A_LABEL B_LABEL: run ON the Bench Host, from a copy of self-hosted-copy-cdc.
-# One clean A/B pair on a ready bench Copy cluster. Every script runs on the node it acts on; this host only
+# One clean A/B pair on a ready bench Copy cluster; A_LABEL - skips path A (B only). Every script runs on the node it acts on; this host only
 # connects with `bench ssh`, ships scripts and collects results.
 #   SIZE=medium sh rig/run-on-cluster.sh <env-id> a_medium_1 b_medium_1
+#   SIZE=medium sh rig/run-on-cluster.sh <env-id> - b_medium_1    # B only
 # Steps: ship this directory to all four nodes -> check the runtime's images and connector (load or pull missing
 #   ones) -> reset source/store/target (rig/reset-db-node.sh) and remove Tapstate (rig/reset-runtime.sh) ->
 #   start a node-local sampler on every node (rig/sample-node-start.sh) -> path A (rig/run-direct.sh) on the
@@ -134,14 +135,16 @@ EOF
   log "$1 OK"
 }
 
-reset_all "$A"
+# LABELS: the runs of this pair, without A when it is skipped.
+LABELS=$B
+[ "$A" = - ] || { LABELS="$A $B"; reset_all "$A"; }
 for r in runtime source store target; do
   echo "sh ~/self-hosted-copy-cdc/rig/sample-node-start.sh $r ~/samples/$SID" | on "$r" > /dev/null
 done
 log "samplers started -> ~/samples/$SID on each node"
 
 FAILED=""
-run_job "$A" run-direct.sh || FAILED="$FAILED $A"
+[ "$A" = - ] || run_job "$A" run-direct.sh || FAILED="$FAILED $A"
 reset_all "$B" install
 run_job "$B" run-copy.sh || FAILED="$FAILED $B"
 
@@ -156,9 +159,9 @@ for r in runtime source store target; do
   echo 'cd ~ && tar cz $(ls -d samples copybench/runs 2>/dev/null) | base64' | on "$r" \
     | base64 -d | tar xz -C "$RES/nodes/$r"
 done
-for l in "$A" "$B"; do cp -R "$RES/nodes/runtime/copybench/runs/$l/." "$RES/$l/"; done
+for l in $LABELS; do cp -R "$RES/nodes/runtime/copybench/runs/$l/." "$RES/$l/"; done
 # Each run dir gets the campaign's samples; the summaries cut them to that run's phases.
-for l in "$A" "$B"; do
+for l in $LABELS; do
   for r in runtime source store target; do cp "$RES/nodes/$r/samples/$SID/sample-$r.jsonl" "$RES/$l/"; done
   python3 "$ROOT/rig/sample_summary.py" "$RES/$l" "$RES/$l/phases.jsonl" > "$RES/$l/sample-summary.txt"
 done

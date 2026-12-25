@@ -7,7 +7,8 @@
 # Pair labels: a_<size>_r<round> / b_<size>_r<round>; each pair's results are where rig/run-on-cluster.sh puts them
 # (~/copybench/results/<env-id>-<A>-<B>). Writes ~/copybench/results/<env-id>-campaign.log and the tables
 # ~/copybench/results/<env-id>-tables/<size>/README.md. Stops at the first pair that fails; exits non-zero then.
-# Environment: READY_TIMEOUT_S (default 900) for the nodes to become ready; everything else as rig/run-on-cluster.sh.
+# Environment: READY_TIMEOUT_S (default 900) for the nodes to become ready; B_ONLY=1 runs only path B in every round
+#   (A label -); everything else as rig/run-on-cluster.sh.
 set -eu
 TTL=${1:?usage: run-campaign.sh TTL ROUNDS SIZE...}
 ROUNDS=${2:?usage: run-campaign.sh TTL ROUNDS SIZE...}
@@ -64,6 +65,7 @@ r=1
 while [ "$r" -le "$ROUNDS" ]; do
   for size in "$@"; do
     A=a_${size}_r$r B=b_${size}_r$r
+    [ "${B_ONLY:-0}" != 1 ] || A=-
     log "start r$r-$size"
     SIZE=$size sh "$ROOT/rig/run-on-cluster.sh" "$ENV_ID" "$A" "$B" > "$RESULTS_ROOT/$ENV_ID-$A-$B.out" 2>&1 \
       || { log "r$r-$size FAIL, see $RESULTS_ROOT/$ENV_ID-$A-$B/steps.log"; exit 1; }
@@ -74,6 +76,6 @@ done
 
 for size in "$@"; do
   python3 "$ROOT/rig/fill_results.py" --size "$size" --out-dir "$RESULTS_ROOT/$ENV_ID-tables" \
-    "$RESULTS_ROOT/$ENV_ID"-a_"$size"_r*/a_"$size"_r*/ "$RESULTS_ROOT/$ENV_ID"-a_"$size"_r*/b_"$size"_r*/ > /dev/null
+    "$RESULTS_ROOT/$ENV_ID"-*-b_"$size"_r*/[ab]_"$size"_r*/ > /dev/null
 done
 log "DONE tables in $RESULTS_ROOT/$ENV_ID-tables"
