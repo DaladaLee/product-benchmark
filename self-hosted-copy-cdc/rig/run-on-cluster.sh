@@ -15,7 +15,8 @@
 # first failed step; a run whose reset verification failed is never started.
 # Environment: SIZE (small, medium or large, default small; rig/params.env maps it to INITIAL / BACKLOG on the runtime);
 #   COPYBENCH_JAVA_OPTS (passed to the runtime when set); RESULTS; ARTIFACTS (default ~/copybench/artifacts, holds TAPSTATE_TARBALL of rig/pins.env and
-#   mongodb-connector.jar for a runtime that lacks them); JOB_TIMEOUT_S per run (default per SIZE, rig/params.env).
+#   mongodb-connector.jar for a runtime that lacks them); JOB_TIMEOUT_S per run (default per SIZE, rig/params.env);
+#   TAPSTATE_IMAGE (default in rig/pins.env) and TAPSTATE_JAVA_OPTS (the server's JAVA_TOOL_OPTIONS) for experiments.
 set -eu
 ENV_ID=${1:?usage: run-on-cluster.sh ENV_ID A_LABEL B_LABEL}
 A=${2:?usage: run-on-cluster.sh ENV_ID A_LABEL B_LABEL}
@@ -112,7 +113,8 @@ reset_all() {
     tail -n 1 "$TMP/reset" > "$RES/$1/reset-$r.json"
     log "reset $r for $1 OK $(cat "$RES/$1/reset-$r.json")"
   done
-  echo "STORE_URI='$STORE_URI' sh ~/self-hosted-copy-cdc/rig/reset-runtime.sh ${2:-}" | on runtime > "$TMP/reset"
+  echo "STORE_URI='$STORE_URI' TAPSTATE_IMAGE='$TAPSTATE_IMAGE' ${TAPSTATE_JAVA_OPTS:+JAVA_OPTS='$TAPSTATE_JAVA_OPTS'} sh ~/self-hosted-copy-cdc/rig/reset-runtime.sh ${2:-}" \
+    | on runtime > "$TMP/reset"
   cat "$TMP/reset" >> "$RES/$1/reset.log"
   [ -z "${2:-}" ] || tail -n 1 "$TMP/reset" > "$RES/$1/reset-runtime.json"
   log "reset runtime ${2:-} for $1 OK $(tail -n 1 "$TMP/reset")"
