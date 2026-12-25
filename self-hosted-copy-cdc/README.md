@@ -122,7 +122,7 @@ sequenceDiagram
   S->>TS: apply tapstate/pipeline/*.tap.yml, start
   TS->>T: snapshot initial documents
   S->>T: poll until estimatedDocumentCount = initial
-  S->>T: poll until update statements >= initial + SRS ring events (capture overlap with the snapshot applied)
+  S->>ST: poll until the pipeline's SRS read position reaches the ring's end (capture overlap with the snapshot read)
   S->>TS: read the resolved plan, assert parallelism and batch
   S->>TS: stop the pipeline, keeping state
   S->>TS: docker stop (whole server, SRS capture included)
