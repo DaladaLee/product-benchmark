@@ -1,0 +1,9 @@
+version: tapstate/v1
+kind: pipeline
+id: ${PIPE}
+source: { id: ${SRC_ID}, srs: true }
+settings: {read_mode: snapshot_and_cdc}
+serve:
+  from: /.*/
+  sync:
+    - {id: output, source: ${TGT_ID}, write_mode: upsert, on_full_load: clear}
