@@ -4,16 +4,19 @@
 # then the Dockerfile's server target; the image's org.opencontainers.image.revision label is COMMIT), from a clone of
 # FORK (default https://github.com/DaladaLee/tapstate) on the runtime node, and records COMMIT in ~/s4/revs/<tag> so
 # run.sh runs that image with TAPSTATE_REVISION=COMMIT. Use it when the class patching of ../patch-image-*.sh does
-# not apply, i.e. for any revision other than the one of the base image tarball.
+# not apply, i.e. for any revision other than the one of the base image tarball. The bench runtime node has Docker
+# without the buildx plugin, which the Dockerfile needs; the first build installs BUILDX (a pinned release binary).
 #   sh build-full.sh 6ed63bd606b67df7f9d620e8f7fa6125595095a7 <o1 commit> ...
 set -e
 D=$(cd "$(dirname "$0")" && pwd)
 . "$D/lib.sh"
 FORK=${FORK:-https://github.com/DaladaLee/tapstate}
+BUILDX=https://github.com/docker/buildx/releases/download/v0.19.3/buildx-v0.19.3.linux-amd64
 mkdir -p ~/s4/revs
 for C in "$@"; do
   TAG=$(printf '%s' "$C" | cut -c1-8)
-  { echo "mkdir -p ~/bi/rig ~/bi/tapstate"
+  { echo "docker buildx version > /dev/null 2>&1 || { mkdir -p ~/.docker/cli-plugins; curl -fsSL --max-time 120 -o ~/.docker/cli-plugins/docker-buildx $BUILDX; chmod +x ~/.docker/cli-plugins/docker-buildx; }"
+    echo "mkdir -p ~/bi/rig ~/bi/tapstate"
     echo "cat > ~/bi/rig/pins.env <<'SHEOF'"; cat "$D/../../rig/pins.env"; echo SHEOF
     echo "cat > ~/bi/tapstate/build-image.sh <<'SHEOF'"; cat "$D/../../tapstate/build-image.sh"; echo SHEOF
     echo "[ -d ~/copybench/tapstate-src/.git ] || git clone -q $FORK ~/copybench/tapstate-src"
