@@ -7,6 +7,8 @@
 # module onto an image built before, e.g. runtime/srs onto the insert-new image; SRC_TGZ then holds MODULE.
 #   LOAD=1 sh build.sh 1b8c0e08-split 1b14f236cb82a1d21026ddd8f9a0ce9b03f54a91 ~/s4/src-1b14f236c.tgz
 #   BASE=copybench/tapstate:split-insert-new MODULE=runtime/srs sh build.sh wip-s1 <commit> ~/s4/src-s1-srs.tgz
+# SOURCES (space-separated .java paths) recompiles only those classes instead (../patch-image-classes.sh), which also
+# reaches the app module's BOOT-INF/classes; SRC_TGZ then holds those files.
 set -e
 D=$(cd "$(dirname "$0")" && pwd)
 . "$D/lib.sh"
@@ -18,6 +20,11 @@ if [ "${LOAD:-}" = 1 ]; then
 fi
 { echo "rm -rf ~/src-$COMMIT; mkdir -p ~/src-$COMMIT; base64 -d <<'SRCEOF' | tar xz -C ~/src-$COMMIT"; base64 "$SRC"; echo SRCEOF
   echo "cat > ~/patch-image-module.sh <<'SHEOF'"; cat "$D/../patch-image-module.sh"; echo SHEOF
-  echo "SRC_DIR=~/src-$COMMIT sh ~/patch-image-module.sh $BASE copybench/tapstate:$TAG $COMMIT $MODULE"
+  echo "cat > ~/patch-image-classes.sh <<'SHEOF'"; cat "$D/../patch-image-classes.sh"; echo SHEOF
+  if [ -n "${SOURCES:-}" ]; then
+    echo "SRC_DIR=~/src-$COMMIT sh ~/patch-image-classes.sh $BASE copybench/tapstate:$TAG $COMMIT $SOURCES"
+  else
+    echo "SRC_DIR=~/src-$COMMIT sh ~/patch-image-module.sh $BASE copybench/tapstate:$TAG $COMMIT $MODULE"
+  fi
 } | on runtime
-log "built copybench/tapstate:$TAG from $COMMIT ($MODULE onto $BASE)"
+log "built copybench/tapstate:$TAG from $COMMIT (${SOURCES:-$MODULE} onto $BASE)"
