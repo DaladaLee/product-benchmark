@@ -5,7 +5,7 @@
 # Fields: role; instanceType and availabilityZone from EC2 IMDSv2 (null when IMDS does not answer within 2 s);
 # vcpus (online); memTotalKib (/proc/meminfo); os (PRETTY_NAME of /etc/os-release); kernel (uname -r);
 # javaVersion (`java -version` lines on this host, null without java); disks (lsblk: name, model, serial, which
-# is the volume id on an EBS NVMe device, size in bytes, rotational, type); dataFilesystem (findmnt of the
+# is the volume id without its hyphen on an EBS NVMe device (vol0abc… for vol-0abc…), size in bytes, rotational, type); dataFilesystem (findmnt of the
 # filesystem holding DATA_DIR, null when DATA_DIR does not exist). A probe that fails yields null, never an exit.
 # EBS IOPS and throughput are not visible from inside the instance; look them up by the volume id.
 # The IMDS session token stays in a shell variable and reaches curl on stdin only.

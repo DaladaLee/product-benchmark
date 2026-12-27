@@ -221,7 +221,7 @@ Every run directory also gets `env.json`, written by `run-on-cluster.sh` before 
 `nodes.<role>`, what [`rig/host-facts.sh`](rig/host-facts.sh) reads on each of the four nodes: `instanceType` and
 `availabilityZone` (EC2 IMDSv2, `null` when it does not answer within 2 s), `vcpus`, `memTotalKib`, `os`, `kernel`,
 `javaVersion` (the host's, `null` without java), `disks` (`lsblk`: name, model, serial, size in bytes, rotational;
-an EBS NVMe device's serial is its volume id) and `dataFilesystem` (`findmnt` of `/var/lib/bench-mongo` on a DB
+an EBS NVMe device's serial is its volume id without the hyphen, `vol0abc…` for `vol-0abc…`) and `dataFilesystem` (`findmnt` of `/var/lib/bench-mongo` on a DB
 node, `/var/lib/docker` on the runtime). EBS IOPS and throughput are not visible from inside an instance; look them
 up by volume id. A probe that fails records `null` and does not stop the run.
 
