@@ -3,7 +3,7 @@
 # One Copy CDC run against a running Tapstate server. All parameters come from rig/params.env.
 # The pipeline is copy_LABEL, the source db src_LABEL and the target db tgt_LABEL, so reruns need no reinstall.
 # Steps: load source -> connections + Copy pipeline (tapstate/pipeline/*.tap.yml) -> start -> target count == INITIAL
-#   -> every event the SRS ring captured during the snapshot has reached the target -> stop the pipeline retaining state -> stop the whole Tapstate server (container copybench-ts) -> prewrite
+#   -> the pipeline has read every event the SRS ring captured during the snapshot -> stop the pipeline retaining state -> stop the whole Tapstate server (container copybench-ts) -> prewrite
 #   BACKLOG -> start the server -> server ready -> resume the pipeline -> await-writes -> full verify (untimed).
 # Nothing of Tapstate runs during the prewrite, including the source connection's own SRS capture, which a pipeline
 # stop leaves running at 1b8c0e08; any SRS ring that advances during the prewrite makes the run invalid.
@@ -15,8 +15,8 @@
 # profile of the target db.
 # Writes OUT/LABEL/{summary.json,srs-evidence.json,srs-timeline.jsonl,plan.json,target-writes.json,await-writes.json,
 # verify.json,phases.jsonl,...}; exits 1 when the resolved plan's parallelism and batch are not verified equal to params.env,
-# an SRS ring advanced during the prewrite or by other than BACKLOG during the replay, the server is not ready in time, await-writes times out, verify fails
-# or the store holds no SRS ring.
+# an SRS ring advanced during the prewrite or by other than BACKLOG during the replay, the server is not ready in time, await-writes times out, verify fails,
+# the store holds no SRS ring or the pipeline has other than one SRS consumer reading COLL only.
 # Environment: SOURCE_URI, STORE_URI, TARGET_URI, TAPSTATE_API, TAPSTATE_CREDS, OUT, MONGOSH
 #   (see rig/params.env); COPYBENCH (default: java $COPYBENCH_JAVA_OPTS -jar <this repo>/harness/target/copybench.jar);
 #   PROFILE=1; TAPSTATE_CONTAINER (default copybench-ts, the name rig/reset-runtime.sh installs).
@@ -109,23 +109,36 @@ wait_for "target count $INITIAL" '[ "$(target_count)" = "$INITIAL" ]'
 # The change capture starts from a position sampled before the snapshot's first row, which the MongoDB connector
 # truncates to the whole second, so it can capture the initial load's last second again (SnapshotPhase at 1b8c0e08).
 # The pipeline writes some of these repeats to the target and skips others, so the target's update count cannot
-# tell when they are done. Wait until the pipeline has read the whole ring instead: its read sequence
-# (srs_consumer_offsets) equals the ring's largestSequence, with the ring and the target's update count unchanged
-# since the previous poll. Otherwise they would be replayed after the restart and counted towards the backlog.
-# A pipeline reads one ring; a second ring fails the SRS evidence below anyway.
-SRS_READ="let s = 0;
+# tell when they are done. Wait until the pipeline has read the whole ring instead: the read sequence of COLL in its
+# SRS consumer's offset (srs_consumer_offsets) equals largestSequence of that consumer's ring of COLL, with all rings
+# and the target's update count unchanged since the previous poll. Otherwise they would be replayed after the restart
+# and counted towards the backlog. A missing offset record or table entry is not drained; a ring without bounds
+# has captured nothing (largestSequence -1). The harness expects exactly one SRS consumer for the pipeline, reading
+# COLL only; anything else fails the run. A second ring fails the SRS evidence below anyway.
+# srs_read prints true (drained), false, or {"error": ...} for an unexpected topology.
+SRS_READ="const found = [];
   for (const x of db.adminCommand({listDatabases: 1, nameOnly: true}).databases) {
     if (!x.name.startsWith('tapstate_cache')) continue;
     const d = db.getSiblingDB(x.name);
-    const ids = d.srs_consumers.find({pipelineId: '$PIPE'}, {_id: 1}).toArray().map(c => c._id);
-    d.srs_consumer_offsets.find({_id: {\$in: ids}}).forEach(o => o.progress.perTableSeq.forEach(t => s += Number(t.sequence)));
+    d.srs_consumers.find({pipelineId: '$PIPE'}).forEach(c => found.push([d, c]));
   }
-  return s;"
+  if (found.length > 1) return {error: 'want one SRS consumer for $PIPE, found ' + found.length};
+  if (!found.length) return false;
+  const [d, c] = found[0];
+  if (c.tables.length !== 1 || c.tables[0] !== '$COLL') return {error: 'want the SRS consumer of $PIPE to read only $COLL, it reads [' + c.tables + ']'};
+  const o = d.srs_consumer_offsets.findOne({_id: c._id});
+  if (!o) return false;
+  const read = o.progress.perTableSeq;
+  if (read.some(t => t.table !== '$COLL')) return {error: 'want an offset of $COLL only, found [' + read.map(t => t.table) + ']'};
+  const t = read.find(t => t.table === '$COLL');
+  const b = d.srs_log_bounds.findOne({_id: 'srs-log-bounds:srs.' + c._id.chain + '.$COLL'});
+  return Boolean(t) && Number(t.sequence) === (b ? Number(b.largestSequence) : -1);"
 srs_read() { mongo "$STORE_URI" "$SRS_READ"; }
 DRAIN_EVENTS=-1 DRAIN_UPDATES=-1
 drained() {
   e=$(ring_events) r=$(srs_read) u=$(target_updates)
-  if [ "$e" = "$DRAIN_EVENTS" ] && [ "$u" = "$DRAIN_UPDATES" ] && { [ "$e" = 0 ] || [ "$r" = $((e - 1)) ]; }; then
+  case $r in *'"error"'*) echo "run-copy: unexpected SRS topology: $r" >&2; exit 1 ;; esac
+  if [ "$e" = "$DRAIN_EVENTS" ] && [ "$u" = "$DRAIN_UPDATES" ] && [ "$r" = true ]; then
     return 0
   fi
   DRAIN_EVENTS=$e DRAIN_UPDATES=$u; return 1
