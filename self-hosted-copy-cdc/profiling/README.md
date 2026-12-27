@@ -28,16 +28,17 @@ container, whose JRE has no `jcmd`. `rate-probe.sh` and `txn-cost.sh` take `STOR
 
 | Script | Input | Prints |
 | --- | --- | --- |
-| `wall_stages.py DIR` | `wall-runnable.collapsed`, `wall-sleeping.collapsed` | per Copy stage S1–S8 (threads mapped by name and, for Jet threads, by stack): runnable and sleeping share, top stack signatures |
+| `wall_stages.py DIR SUMMARY_JSON` | `wall-runnable.collapsed`, `wall-sleeping.collapsed`, the run's `summary.json` | per Copy stage S1–S8 and the consumer checkpoint (threads mapped by name and, for Jet threads, by stack): runnable and sleeping share, top stack signatures, and each thread's busy share: runnable or in a MongoDB socket read or write, 20 ms per sample, as a share of the replay (`startEpochMs` to `matchEpochMs`) |
 | `store_write_time.py DIR` | `wall.collapsed` | seconds the SRS append threads (Hazelcast partition threads in `MongoSrsLogStore`) spend per Tapstate frame and MongoDB driver operation, waiting on the socket or on CPU |
 | `cpu_stages.py CPU_COLLAPSED SECONDS` | `cpu.collapsed`, profiled seconds | JVM cores used, CPU share per stage, heaviest stacks |
 | `serverstatus_delta.py SS_JSONL SUMMARY_JSON` | `ss-store.jsonl`, the run's `summary.json` | differences over the replay (readings nearest `startEpochMs` and `matchEpochMs`): transactions started, committed, aborted; updates, deletes; WiredTiger update conflicts; transaction busy share; aborts per 20 s |
 | `mongod_thread_top.py TOP_FILE START END` | `mongod-thread-top.sh` output, replay start and end as `HH:MM:SS` | median and p90 %CPU of the busiest `conn*` thread, and the sum over all of them per snapshot |
-| `store_profiler_table.py PROFILE_JSONL_GZ SUMMARY_JSON` | `profile.jsonl.gz`, the run's `summary.json` | write conflicts in the replay; updates by collection, `_id` prefix, update shape and outcome; conflicting claim and chain-root updates by field |
+| `store_profiler_table.py PROFILE_JSONL_GZ SUMMARY_JSON` | `profile.jsonl.gz`, the run's `summary.json` | write conflicts in the replay; updates by collection, `_id` prefix, update shape and outcome; conflicting claim and chain-root updates by field; append batches (one per committed `$max largestSequence`, sized by the step from the previous one): count, mean size, share at the largest size |
+| `cpu_seconds.py RUN_DIR...` | the run's `summary.json` and `sample-*.jsonl` | CPU-seconds per process over the replay: each sample's rate times its interval, summed over the samples from `startEpochMs` to `matchEpochMs` |
 
 From `rate-probe.sh` lines, per window: captured events/s = change of the tail sequence / seconds, read events/s =
-change of the read position / seconds, read lag = tail − read. CPU and memory per process over the replay come
-from the harness's own sampler: `python3 rig/sample_summary.py <run dir> <run dir>/phases.jsonl`.
+change of the read position / seconds, read lag = tail − read. CPU percentiles and memory per process over the
+replay come from the harness's own sampler: `python3 rig/sample_summary.py <run dir> <run dir>/phases.jsonl`.
 
 ## Patched server images
 
@@ -96,7 +97,7 @@ sh profiling/store-profiler-enable.sh ~/probe/<label>
 # store, after the run
 sh profiling/store-profiler-collect.sh ~/probe/<label>
 # anywhere, with the probe directories copied back
-python3 profiling/wall_stages.py runtime/probe/<label>
+python3 profiling/wall_stages.py runtime/probe/<label> <run dir>/summary.json
 python3 profiling/store_write_time.py runtime/probe/<label>
 python3 profiling/serverstatus_delta.py store/probe/<label>/ss-store.jsonl <run dir>/summary.json
 python3 profiling/store_profiler_table.py store/probe/<label>/profile.jsonl.gz <run dir>/summary.json

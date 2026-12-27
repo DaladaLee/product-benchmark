@@ -1,18 +1,24 @@
 #!/usr/bin/env python3
 """Per-stage breakdown of an async-profiler wall-clock profile split by thread.
 
-Usage: python3 wall_stages.py DIR
+Usage: python3 wall_stages.py DIR SUMMARY_JSON
 DIR holds wall-runnable.collapsed and wall-sleeping.collapsed (jfrconv --wall -t --state runnable|sleeping
--o collapsed). Maps every thread to a Copy stage S1-S8 by thread name (and, for Jet threads, by stack) and prints,
-per stage, the thread count, runnable and sleeping samples, and the top four stack signatures of each state
-(deepest non-JDK frame -> the frame it calls -> leaf) as a share of the stage's samples. Standard library only.
+-o collapsed); SUMMARY_JSON is the run's summary.json from rig/run-copy.sh. Maps every thread to a Copy stage S1-S8
+by thread name (and, for Jet threads, by stack) and prints, per stage, the thread count, runnable and sleeping
+samples, the top four stack signatures of each state (deepest non-JDK frame -> the frame it calls -> leaf) as a
+share of the stage's samples, and each thread's busy share: its busy samples (runnable, or sleeping in a MongoDB
+socket read or write among the last 15 frames) times the 20 ms interval, as a percentage of the replay window
+(startEpochMs to matchEpochMs), busiest thread first. Standard library only.
 """
 import collections
+import json
 import re
 import sys
 
 JDK = ("java/", "jdk/", "sun/", "javax/")
 LINE = re.compile(r"\[(.*?) tid=(\d+)\];(.*) (\d+)$")
+INTERVAL_S = 0.02
+SOCKET_IO = re.compile(r"SocketStream\.(read|write)")
 
 
 def stage(name, stack):
@@ -25,6 +31,8 @@ def stage(name, stack):
     if ".partition-operation.thread-" in name:
         return "S4 hz partition-operation"
     if ".jet.blocking.thread-" in name:
+        if "MongoSrsConsumerStore.checkpointInTransaction" in stack:
+            return "checkpoint (MongoSrsConsumerStore.checkpointInTransaction)"
         if re.search(r"SrsSourceProcessor|SrsRingReader|MongoSrsConsumerStore", stack):
             return "S5 jet.blocking (SRS ring reader)"
         if "SinkProcessor" in stack:
@@ -63,8 +71,10 @@ def signature(frames):
     return " -> ".join(p.replace("/", ".") for p in parts)
 
 
-def main(d):
-    agg = collections.defaultdict(lambda: {"run": 0, "sleep": 0, "threads": set(),
+def main(d, summary_path):
+    summary = json.load(open(summary_path))
+    window_s = (summary["matchEpochMs"] - summary["startEpochMs"]) / 1000
+    agg = collections.defaultdict(lambda: {"run": 0, "sleep": 0, "threads": set(), "busy": collections.Counter(),
                                            "sig_sleep": collections.Counter(), "sig_run": collections.Counter()})
     for state in ("run", "sleep"):
         path = f"{d}/wall-{'runnable' if state == 'run' else 'sleeping'}.collapsed"
@@ -79,8 +89,12 @@ def main(d):
             a = agg[s]
             a[state] += n
             a["threads"].add(tid)
-            a["sig_" + state][signature(stack.split(";"))] += n
+            frames = stack.split(";")
+            if state == "run" or SOCKET_IO.search(";".join(frames[-15:])):
+                a["busy"][f"{name} tid={tid}"] += n
+            a["sig_" + state][signature(frames)] += n
 
+    print(f"replay window {window_s:.1f} s")
     for s in sorted(agg):
         a = agg[s]
         tot = a["run"] + a["sleep"]
@@ -90,7 +104,11 @@ def main(d):
         for k in ("sig_run", "sig_sleep"):
             for sig, n in a[k].most_common(4):
                 print(f"  {k[4:]:5} {100 * n / tot:5.1f}%  {sig[:260]}")
+        busy = [f"{t} {100 * n * INTERVAL_S / window_s:.1f}%" for t, n in a["busy"].most_common()]
+        print("  busy share of the window: " + (", ".join(busy) or "none"))
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    if len(sys.argv) != 3:
+        sys.exit(__doc__)
+    main(sys.argv[1], sys.argv[2])
