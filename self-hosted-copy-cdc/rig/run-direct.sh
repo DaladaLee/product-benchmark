@@ -39,6 +39,8 @@ mkdir -p "$RUN"
 # shellcheck disable=SC2086
 $COPYBENCH load $WORKLOAD --out "$RUN/load.json"
 COUNTERS_BEFORE=$(mongo "$URI" "$COUNTERS")
+# The untimed preparation (JVM start, trace and plan build, connection warm-up) runs from here to the timer start.
+LAUNCH_MS=$(date +%s%3N)
 # shellcheck disable=SC2086
 $COPYBENCH direct $WORKLOAD --concurrency "$DIRECT_CONCURRENCY" --batch "$DIRECT_BATCH" --out "$RUN/direct.json"
 COUNTERS_AFTER=$(mongo "$URI" "$COUNTERS")
@@ -57,7 +59,7 @@ else
 fi
 JAR_SHA=$(sha256sum "$JAR" | cut -d' ' -f1)
 
-COUNTERS_BEFORE=$COUNTERS_BEFORE COUNTERS_AFTER=$COUNTERS_AFTER REV=$REV DIRTY=$DIRTY JAR_SHA=$JAR_SHA \
+COUNTERS_BEFORE=$COUNTERS_BEFORE COUNTERS_AFTER=$COUNTERS_AFTER LAUNCH_MS=$LAUNCH_MS REV=$REV DIRTY=$DIRTY JAR_SHA=$JAR_SHA \
   LABEL=$LABEL VERIFY_RC=$VERIFY_RC python3 - "$RUN" <<'EOF'
 import json, os, sys
 run, e = sys.argv[1], os.environ
@@ -79,7 +81,8 @@ summary = {
     "traceSha256": direct["traceSha256"],
     "direct": {"ops": direct["ops"]["total"], "requests": direct["requests"], "concurrency": direct["concurrency"],
                "batch": direct["batch"], "elapsedSeconds": direct["elapsedSeconds"],
-               "opsPerSecond": direct["opsPerSecond"]},
+               "opsPerSecond": direct["opsPerSecond"], "launchEpochMs": int(e["LAUNCH_MS"]),
+               "preparationSeconds": (direct["startEpochMs"] - int(e["LAUNCH_MS"])) / 1000},
     "verify": {"passed": e["VERIFY_RC"] == "0" and bool(verify and verify["passed"]), "exitCode": int(e["VERIFY_RC"]),
                "observed": verify and verify["observed"], "expected": verify and verify["expected"]},
     "targetCountersDelta": {"opcounters": {k: delta["opcounters"][k] for k in ("insert", "update", "command")},
