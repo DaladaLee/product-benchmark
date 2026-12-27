@@ -7,7 +7,7 @@ first SRS append; the first append is the first srs-timeline.jsonl sample whose 
 (first SRS append -> target caught up). A runs (path A, rig/run-on-cluster.sh): the direct writer's elapsedSeconds and
 its untimed preparation (direct command launch -> timer start: JVM start, trace and plan build, connection warm-up).
 Runs with a quiet point (rig/wait-quiet.sh) also show the wait for the database nodes to go quiet before the timer
-(the longest of the three nodes) and whether all three were quiet.
+(the whole wait, first node to confirmation) and whether all three were quiet right before the timer.
 Then per step, in the order the steps first appear: median and min-max of B, startup and replay, the ratio of the
 B median to the A median, both with B's startup (B / A) and without it (replay / A), and the gain of the B and replay
 medians over the previous step and over the first step, as the time reduction in % (positive = faster).
@@ -19,7 +19,9 @@ def quiet(run, label):
     path = os.path.join(run, label, "quiet.json")
     if not os.path.exists(path): return "-"
     q = json.load(open(path))
-    return f"{max(x['waitMs'] for x in q) / 1000:.1f}{'' if all(x['quiet'] for x in q) else ' NOT quiet'}"
+    if isinstance(q, list):  # the first version kept only the confirming readings
+        return f"≥{max(x['waitMs'] for x in q) / 1000:.1f}{'' if all(x['quiet'] for x in q) else ' NOT quiet'}"
+    return f"{q['waitMs'] / 1000:.1f}{'' if all(x['quiet'] for x in q['atTimer']) else ' NOT quiet'}"
 
 rows, by, a_runs = [], collections.defaultdict(list), []
 for run in sys.argv[1:]:

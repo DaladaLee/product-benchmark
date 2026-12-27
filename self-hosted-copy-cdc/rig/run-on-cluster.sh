@@ -138,14 +138,18 @@ reset_all() {
 }
 
 # quiet LABEL: answer the run's quiet_point (rig/lib.sh): wait on each database node until it is quiet, then confirm
-# all three again (QUIET_S=3) and hand those last readings to the runtime as the run's quiet.json.
+# all three again (QUIET_S=3) and hand the runtime the run's quiet.json: the whole wait in ms (from the first node's
+# wait to the confirmation), each node's first verdict and its confirming readings, taken right before the timer.
 quiet() {
-  for r in source store target; do echo "sh ~/self-hosted-copy-cdc/rig/wait-quiet.sh $r" | on "$r" | tail -n 1 > "$TMP/q-$r"; done
+  q0=$(date +%s%3N)
+  for r in source store target; do echo "sh ~/self-hosted-copy-cdc/rig/wait-quiet.sh $r" | on "$r" | tail -n 1 > "$TMP/w-$r"; done
   for r in source store target; do echo "QUIET_S=3 sh ~/self-hosted-copy-cdc/rig/wait-quiet.sh $r" | on "$r" | tail -n 1 > "$TMP/q-$r"; done
-  { echo "cat > ~/copybench/runs/$1.quiet-ok.tmp <<'QEOF'"; echo "["; sed -n 1p "$TMP/q-source"; echo ","
-    sed -n 1p "$TMP/q-store"; echo ","; sed -n 1p "$TMP/q-target"; echo "]"; echo QEOF
+  q1=$(date +%s%3N)
+  { echo "cat > ~/copybench/runs/$1.quiet-ok.tmp <<'QEOF'"; echo "{\"waitMs\": $((q1 - q0)), \"first\": ["
+    sed -n 1p "$TMP/w-source"; echo ","; sed -n 1p "$TMP/w-store"; echo ","; sed -n 1p "$TMP/w-target"; echo "], \"atTimer\": ["
+    sed -n 1p "$TMP/q-source"; echo ","; sed -n 1p "$TMP/q-store"; echo ","; sed -n 1p "$TMP/q-target"; echo "]}"; echo QEOF
     echo "mv ~/copybench/runs/$1.quiet-ok.tmp ~/copybench/runs/$1.quiet-ok"; } | on runtime
-  log "$1 quiet $(cat "$TMP/q-source" "$TMP/q-store" "$TMP/q-target" | tr -d '\n')"
+  log "$1 quiet after $((q1 - q0)) ms: $(cat "$TMP/q-source" "$TMP/q-store" "$TMP/q-target" | tr -d '\n')"
 }
 
 # run_job LABEL SCRIPT: start rig/SCRIPT LABEL detached on the runtime, then poll its exit code, answering its quiet
