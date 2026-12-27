@@ -27,7 +27,7 @@ cd ~/s4/shc || exit 1
 # A label starting with a_ runs path A (the direct writer) instead, with the same probes.
 case $L in a_*) AB="$L -" ;; *) AB="- $L" ;; esac
 # shellcheck disable=SC2086
-TAPSTATE_IMAGE=$IMG SIZE=medium sh rig/run-on-cluster.sh "$ENV" $AB > "$RES.out" 2>&1 &
+RESULTS=$RES TAPSTATE_IMAGE=$IMG SIZE=medium sh rig/run-on-cluster.sh "$ENV" $AB > "$RES.out" 2>&1 &
 PID=$!
 until grep -q "$L started" "$RES/steps.log" 2>/dev/null; do kill -0 $PID 2>/dev/null || break; sleep 3; done
 { echo "rm -rf ~/probe/$L"; ship store-probe.sh store-probe.sh; echo "setsid nohup sh ~/probe/store-probe.sh $L 14 > ~/probe/sp-$L.out 2>&1 < /dev/null &"; } | on store
