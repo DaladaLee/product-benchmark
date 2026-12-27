@@ -8,6 +8,7 @@
 #   sh run.sh b_medium_base1 1b8c0e08-split
 #   PHASE_A=1 sh run.sh b_medium_l1 1b8c0e08-split
 #   PHASE_A=1 PROFILE_ALL=1 sh run.sh b_medium_w1 split-insert-new   # store profiler records every cache-db operation
+#   PROBE_TARGET=1 adds store-probe.sh on the target too (results under nodes/target/probe/LABEL)
 set -u
 D=$(cd "$(dirname "$0")" && pwd)
 . "$D/lib.sh"
@@ -24,6 +25,10 @@ PID=$!
 until grep -q "$L started" "$RES/steps.log" 2>/dev/null; do kill -0 $PID 2>/dev/null || break; sleep 3; done
 { echo "rm -rf ~/probe/$L"; ship store-probe.sh store-probe.sh; echo "setsid nohup sh ~/probe/store-probe.sh $L 14 > ~/probe/sp-$L.out 2>&1 < /dev/null &"; } | on store
 log "$L store probe launched"
+if [ "${PROBE_TARGET:-}" = 1 ]; then
+  { echo "rm -rf ~/probe/$L"; ship store-probe.sh store-probe.sh; echo "setsid nohup sh ~/probe/store-probe.sh $L 14 > ~/probe/sp-$L.out 2>&1 < /dev/null &"; } | on target
+  log "$L target probe launched"
+fi
 if [ "${PHASE_A:-}" = 1 ]; then
   { echo "mkdir -p ~/probe/$L; echo 'const PROFILE_ALL = ${PROFILE_ALL:-0};' > ~/probe/$L/prof-on.js; cat >> ~/probe/$L/prof-on.js <<'SHIPEOF'"
     cat "$D/prof-on.js"; echo SHIPEOF; ship prof-off.js $L/prof-off.js; ship perf.sh perf.sh
@@ -48,7 +53,10 @@ fi
 # The probe only needs to cover the run: stop it (and its in-container mongosh loop) once the run is done.
 echo "sudo pkill -f 'const end = Date.now' || true; pkill -f 'top -H -b -d 1' || true" | on store
 echo "pkill -f 'probe/store-probe.sh $L' || true" | on store
-for r in runtime store; do
+if [ "${PROBE_TARGET:-}" = 1 ]; then
+  echo "sudo pkill -f 'const end = Date.now' || true; pkill -f 'top -H -b -d 1' || true; pkill -f 'probe/store-probe.sh $L' || true" | on target
+fi
+for r in runtime store $([ "${PROBE_TARGET:-}" = 1 ] && echo target); do
   until [ "$(echo "pgrep -f 'probe/(rt|store-probe|perf).sh $L' > /dev/null && echo busy || echo idle" | on $r)" = idle ]; do sleep 5; done
   mkdir -p "$RES/nodes/$r/probe"
   echo "cd ~/probe && tar cz --exclude=perf.data $L \$(ls rt-$L.out sp-$L.out perf-$L.out 2>/dev/null) | base64" | on $r | base64 -d | tar xz -C "$RES/nodes/$r/probe" \
