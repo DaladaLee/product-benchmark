@@ -7,11 +7,12 @@
 #   SIZE=medium sh rig/run-on-cluster.sh <env-id> a_medium_1 -    # A only
 # Steps: ship this directory to all four nodes -> check the runtime's images and connector (load or pull missing
 #   ones) -> reset source/store/target (rig/reset-db-node.sh) and remove Tapstate (rig/reset-runtime.sh) ->
+#   record every node's hardware and environment (rig/host-facts.sh) ->
 #   start a node-local sampler on every node (rig/sample-node-start.sh) -> path A (rig/run-direct.sh) on the
 #   runtime -> reset again and reinstall Tapstate (rig/reset-runtime.sh install) -> path B (rig/run-copy.sh) ->
 #   stop the samplers -> pull run dirs, samples and reset verifications -> per-run sample summaries.
 # Writes RESULTS (default ~/copybench/results/ENV_ID-A_LABEL-B_LABEL): steps.log, <label>/ run dirs with reset.log,
-# reset-<role>.json, sample-<role>.jsonl and sample-summary.txt, nodes/<role>/ (everything pulled from each node). Exits non-zero on the
+# reset-<role>.json, env.json (README, Running), sample-<role>.jsonl and sample-summary.txt, nodes/<role>/ (everything pulled from each node). Exits non-zero on the
 # first failed step; a run whose reset verification failed is never started.
 # Environment: SIZE (small, medium or large, default small; rig/params.env maps it to INITIAL / BACKLOG on the runtime);
 #   COPYBENCH_JAVA_OPTS (passed to the runtime when set); RESULTS; ARTIFACTS (default ~/copybench/artifacts, holds TAPSTATE_TARBALL of rig/pins.env and
@@ -104,6 +105,21 @@ ENVEOF
 EOF
 log "runtime prerequisites OK"
 
+# env.json: every node's rig/host-facts.sh output (DATA_DIR: the mongod data dir, the runtime's Docker root) and the
+# SHA-256 of the image tarball in ARTIFACTS (null when absent); copied into each run dir below.
+for r in runtime source store target; do
+  [ "$r" = runtime ] && d=/var/lib/docker || d=/var/lib/bench-mongo
+  echo "sh ~/self-hosted-copy-cdc/rig/host-facts.sh $r $d" | on "$r" > "$TMP/host-$r.json"
+done
+TARBALL_SHA256=$([ ! -f "$ARTIFACTS/$TAPSTATE_TARBALL" ] || sha256sum "$ARTIFACTS/$TAPSTATE_TARBALL" | cut -d' ' -f1)
+python3 - "$TMP" "$TAPSTATE_TARBALL" "$TARBALL_SHA256" > "$RES/env.json" <<'EOF'
+import json, sys
+tmp, tarball, sha = sys.argv[1:4]
+nodes = {r: json.load(open(f"{tmp}/host-{r}.json")) for r in ("runtime", "source", "store", "target")}
+json.dump({"imageTarball": {"file": tarball, "sha256": sha or None}, "nodes": nodes}, sys.stdout, indent=2)
+EOF
+log "host facts recorded in env.json"
+
 # reset_all LABEL [install]: reset the three DB nodes and Tapstate. The verification (last output line, JSON with
 # "ok") of each is saved as RES/LABEL/reset-<role>.json; the runtime's only with install (Tapstate reinstall check).
 reset_all() {
@@ -167,6 +183,7 @@ done
 for l in $LABELS; do cp -R "$RES/nodes/runtime/copybench/runs/$l/." "$RES/$l/"; done
 # Each run dir gets the campaign's samples; the summaries cut them to that run's phases.
 for l in $LABELS; do
+  cp "$RES/env.json" "$RES/$l/"
   for r in runtime source store target; do cp "$RES/nodes/$r/samples/$SID/sample-$r.jsonl" "$RES/$l/"; done
   python3 "$ROOT/rig/sample_summary.py" "$RES/$l" "$RES/$l/phases.jsonl" > "$RES/$l/sample-summary.txt"
 done

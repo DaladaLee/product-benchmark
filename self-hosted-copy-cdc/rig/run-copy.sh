@@ -13,7 +13,7 @@
 # (srs-timeline.jsonl) and after the replay,
 # the target mongod's write counters around the replay, the resolved plan parallelism and, with PROFILE=1, a
 # profile of the target db.
-# Writes OUT/LABEL/{summary.json,server.json,srs-evidence.json,srs-timeline.jsonl,plan.json,target-writes.json,await-writes.json,
+# Writes OUT/LABEL/{summary.json,server.json (image, JVM options, JDK),srs-evidence.json,srs-timeline.jsonl,plan.json,target-writes.json,await-writes.json,
 # verify.json,phases.jsonl,...}; exits 1 when the resolved plan's parallelism and batch are not verified equal to params.env,
 # an SRS ring advanced during the prewrite or by other than BACKLOG during the replay, the server is not ready in time, await-writes times out, verify fails,
 # the store holds no SRS ring or the pipeline has other than one SRS consumer reading COLL only.
@@ -82,20 +82,23 @@ login() { # prints a bearer token; fails while the server does not answer
 }
 TOKEN=$(login) || { echo "run-copy: login returned no token" >&2; exit 1; }
 
-# RUN/server.json: the server image and the JVM options the running container was started with. The base revision is
-# the image's org.opencontainers.image.revision label; a patched image also carries the commit it was built from in
-# io.tapstate.benchmark.patched-commit (README, Running), null when absent.
+# RUN/server.json: the server image, the JVM options the running container was started with and its JDK. The base
+# revision is the image's org.opencontainers.image.revision label; a patched image also carries the commit it was built
+# from in io.tapstate.benchmark.patched-commit (README, Running), null when absent. javaVersion is the container's
+# `java -version` output without the JVM's "Picked up ..." lines.
 SERVER_CONTAINER=$(docker container inspect "$TS_CONTAINER")
 SERVER_IMAGE=$(docker image inspect "$(docker container inspect -f '{{.Image}}' "$TS_CONTAINER")")
-SERVER_CONTAINER=$SERVER_CONTAINER SERVER_IMAGE=$SERVER_IMAGE python3 - "$RUN" <<'EOF'
+SERVER_JAVA=$(docker exec "$TS_CONTAINER" java -version 2>&1)
+SERVER_CONTAINER=$SERVER_CONTAINER SERVER_IMAGE=$SERVER_IMAGE SERVER_JAVA=$SERVER_JAVA python3 - "$RUN" <<'EOF'
 import json, os, sys
 c, i = (json.loads(os.environ[k])[0] for k in ("SERVER_CONTAINER", "SERVER_IMAGE"))
 env = dict(v.split("=", 1) for v in c["Config"]["Env"] or [])
 labels = i["Config"]["Labels"] or {}
+java = "\n".join(l for l in os.environ["SERVER_JAVA"].splitlines() if not l.startswith("Picked up "))
 json.dump({"imageId": i["Id"], "imageTag": c["Config"]["Image"],
            "baseRevision": labels.get("org.opencontainers.image.revision"),
            "patchedCommit": labels.get("io.tapstate.benchmark.patched-commit"),
-           "javaToolOptions": env.get("JAVA_TOOL_OPTIONS")}, open(f"{sys.argv[1]}/server.json", "w"), indent=2)
+           "javaToolOptions": env.get("JAVA_TOOL_OPTIONS"), "javaVersion": java}, open(f"{sys.argv[1]}/server.json", "w"), indent=2)
 EOF
 
 echo "== load $INITIAL docs into $SRC_DB"

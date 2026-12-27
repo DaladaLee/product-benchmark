@@ -59,7 +59,7 @@ node it acts on, and every node writes its measurements to a local file.
 | Bench Host | `rig/run-on-cluster.sh`: ships scripts, triggers each step, pulls results |
 | runtime | `rig/run-direct.sh` (A), `rig/run-copy.sh` (B), the Tapstate server, `copybench` |
 | source, store, target | one MongoDB each; `rig/reset-db-node.sh` |
-| all four nodes | `rig/sample-node-start.sh`: CPU and memory once per second into a local file |
+| all four nodes | `rig/host-facts.sh`: hardware and environment, once per pair; `rig/sample-node-start.sh`: CPU and memory once per second into a local file |
 
 ### Campaign (Bench Host)
 
@@ -70,6 +70,9 @@ sequenceDiagram
   participant DB as source / store / target
   BH->>RT: ship self-hosted-copy-cdc/
   BH->>DB: ship self-hosted-copy-cdc/
+  BH->>RT: host-facts.sh
+  BH->>DB: host-facts.sh
+  Note over BH,DB: the four outputs and the image tarball's SHA-256 form env.json
   BH->>DB: reset-db-node.sh (wipe data dir, re-init replica set, drop OS cache)
   BH->>RT: reset-runtime.sh (remove Tapstate, drop OS cache)
   Note over BH,DB: each reset writes a verification, saved as reset-ROLE.json
@@ -158,7 +161,7 @@ Why each timer starts and stops where it does: [docs/method.md](docs/method.md#t
 | --- | --- |
 | `harness/` | copybench: the A writer (`direct`) and the shared harness commands (`load`, `prewrite`, `verify`, `await-writes`). |
 | `tapstate/` | B: pipeline YAML (`pipeline/`), server image build and on-prem install. |
-| `rig/` | Harness scripts: shared parameters (`params.env`), one run per path, node reset, per-second sampling, the pair and campaign runners on the Bench Host and the results renderer. |
+| `rig/` | Harness scripts: shared parameters (`params.env`), one run per path, node reset, host facts, per-second sampling, the pair and campaign runners on the Bench Host and the results renderer. |
 | `docs/` | Method (what is timed and why) and lessons (problems solved while building the benchmark). |
 | `profiling/` | Optional diagnostics next to a B run (async-profiler, store counters, store profiler) and their analysis; see [profiling/README.md](profiling/README.md). |
 
@@ -210,7 +213,17 @@ docker commit --change 'LABEL io.tapstate.benchmark.patched-commit=<commit>' <co
 ```
 
 Every B run writes `server.json` into its run directory: `imageId`, `imageTag`, `baseRevision` (the revision
-label), `patchedCommit` (`null` without the label) and `javaToolOptions` (as set in the running container).
+label), `patchedCommit` (`null` without the label), `javaToolOptions` (as set in the running container) and
+`javaVersion` (the container's `java -version`).
+
+Every run directory also gets `env.json`, written by `run-on-cluster.sh` before the first reset: `imageTarball`
+(`file` and `sha256` of the `TAPSTATE_TARBALL` in `ARTIFACTS`, `sha256` `null` when the file is absent) and, under
+`nodes.<role>`, what [`rig/host-facts.sh`](rig/host-facts.sh) reads on each of the four nodes: `instanceType` and
+`availabilityZone` (EC2 IMDSv2, `null` when it does not answer within 2 s), `vcpus`, `memTotalKib`, `os`, `kernel`,
+`javaVersion` (the host's, `null` without java), `disks` (`lsblk`: name, model, serial, size in bytes, rotational;
+an EBS NVMe device's serial is its volume id) and `dataFilesystem` (`findmnt` of `/var/lib/bench-mongo` on a DB
+node, `/var/lib/docker` on the runtime). EBS IOPS and throughput are not visible from inside an instance; look them
+up by volume id. A probe that fails records `null` and does not stop the run.
 
 ## Status
 
