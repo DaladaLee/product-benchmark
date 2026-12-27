@@ -1,5 +1,6 @@
-"""wt_timeline.py RUN_DIR [STEP_S]: the store's WiredTiger checkpoints, journal, disk and SRS append commits over the
-replay, per STEP_S (default 5) seconds from the server start.
+"""wt_timeline.py RUN_DIR [STEP_S] [ROLE]: the store's (or ROLE's: target) WiredTiger checkpoints, journal, disk and SRS
+append commits over the replay, per STEP_S (default 5) seconds from the server start; for a path-A run (run.sh label
+a_...) over the direct writer's timed replay, from its start.
 
 RUN_DIR is a run.sh result dir (<env>---LABEL). Reads LABEL/summary.json, nodes/store/probe/LABEL/ss.jsonl
 (store-probe.sh), disk.txt and, when present, mongod-slow.log.gz (the commitTransaction log lines, PHASE_A runs).
@@ -7,15 +8,20 @@ Columns: window start (s); checkpoints completed; checkpoint running (any readin
 completed one); MB reconciled by checkpoints; journal MB written; journal syncs and mean sync ms; disk writes/s, MB/s,
 mean ms per write and util %; mean commitTransaction ms of all commits in the window; srs_events top update ms per s.
     python3 -I wt_timeline.py ~/copybench/results/copy-p7---b_medium_l1 5
+    python3 -I wt_timeline.py ~/copybench/results/copy-xr---a_medium_wa5 5 target
 """
 import datetime, gzip, json, os, statistics, sys
 
 run = sys.argv[1]
 step = int(sys.argv[2]) if len(sys.argv) > 2 else 5
 label = os.path.basename(run.rstrip("/")).split("---")[-1]
-probe = os.path.join(run, "nodes/store/probe", label)
+probe = os.path.join(run, "nodes", sys.argv[3] if len(sys.argv) > 3 else "store", "probe", label)
 s = json.load(open(os.path.join(run, label, "summary.json")))
-A, Z = s["startEpochMs"], s["matchEpochMs"]
+if s.get("path") == "direct":
+    d = json.load(open(os.path.join(run, label, "direct.json")))
+    A, Z = d["startEpochMs"], d["endEpochMs"]
+else:
+    A, Z = s["startEpochMs"], s["matchEpochMs"]
 
 ss = [json.loads(l) for l in open(os.path.join(probe, "ss.jsonl")) if l.startswith("{")]
 ss = [x for x in ss if A - 1000 <= x["t"] <= Z + 1000]
