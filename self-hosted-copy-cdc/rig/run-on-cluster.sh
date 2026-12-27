@@ -16,7 +16,8 @@
 # Environment: SIZE (small, medium or large, default small; rig/params.env maps it to INITIAL / BACKLOG on the runtime);
 #   COPYBENCH_JAVA_OPTS (passed to the runtime when set); RESULTS; ARTIFACTS (default ~/copybench/artifacts, holds TAPSTATE_TARBALL of rig/pins.env and
 #   mongodb-connector.jar for a runtime that lacks them); JOB_TIMEOUT_S per run (default per SIZE, rig/params.env);
-#   TAPSTATE_IMAGE (default in rig/pins.env) and TAPSTATE_JAVA_OPTS (the server's JAVA_TOOL_OPTIONS) for experiments.
+#   TAPSTATE_IMAGE (default in rig/pins.env) and TAPSTATE_JAVA_OPTS (the server's JAVA_TOOL_OPTIONS) for experiments;
+#   rig/run-copy.sh records the image and the JVM options the server runs with in <B_LABEL>/server.json.
 set -eu
 ENV_ID=${1:?usage: run-on-cluster.sh ENV_ID A_LABEL B_LABEL}
 A=${2:?usage: run-on-cluster.sh ENV_ID A_LABEL B_LABEL}

@@ -198,6 +198,19 @@ python3 rig/fill_results.py --size small --out-dir <dir> ~/copybench/results/<en
 tables to `<dir>/<size>/README.md`. The steps are the campaign diagram above.
 Parameters are in [`rig/params.env`](rig/params.env).
 
+An experiment can run another server image or JVM options: `TAPSTATE_IMAGE` names the image (default in
+[`rig/pins.env`](rig/pins.env)) and `TAPSTATE_JAVA_OPTS` sets the server's `JAVA_TOOL_OPTIONS`. The image must keep
+the `org.opencontainers.image.revision` label equal to `TAPSTATE_REVISION`, which `run-on-cluster.sh` checks. A
+patched image adds the commit it was built from as the label `io.tapstate.benchmark.patched-commit`, for example
+when committing a container that holds the patched server:
+
+```sh
+docker commit --change 'LABEL io.tapstate.benchmark.patched-commit=<commit>' <container> copybench/tapstate:<tag>
+```
+
+Every B run writes `server.json` into its run directory: `imageId`, `imageTag`, `baseRevision` (the revision
+label), `patchedCommit` (`null` without the label) and `javaToolOptions` (as set in the running container).
+
 ## Status
 
 Harness and run scripts cover Small (30,000 initial documents, 30,000 backlog ops), Medium (1,000,000 /
