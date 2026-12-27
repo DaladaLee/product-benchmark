@@ -8,7 +8,7 @@ first SRS append; the first append is the first srs-timeline.jsonl sample whose 
 its untimed preparation (direct command launch -> timer start: JVM start, trace and plan build, connection warm-up).
 Then per step, in the order the steps first appear: median and min-max of B, startup and replay, the ratio of the
 B median to the A median, both with B's startup (B / A) and without it (replay / A), and the gain of the B and replay
-medians over the previous step.
+medians over the previous step and over the first step, as the time reduction in % (positive = faster).
     python3 -I final_table.py ~/copybench/results/copy-h8---{b_medium_f{n,a,c,e,f}{1,2,3},a_medium_fd{1,2,3}}
 """
 import collections, json, os, statistics, sys
@@ -45,15 +45,17 @@ if a_runs:
     am = statistics.median(a[1] for a in a_runs)
     print(f"\nA median {am:.1f} s (min–max {min(a[1] for a in a_runs):.1f}–{max(a[1] for a in a_runs):.1f})\n")
 print("| step | n | B median (min–max) | startup median (min–max) | replay median (min–max) | B / A | replay / A "
-      "| B gain vs previous | replay gain vs previous |")
-print("| --- | --- | --- | --- | --- | --- | --- | --- | --- |")
+      "| B gain vs previous | replay gain vs previous | B gain vs first | replay gain vs first |")
+print("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
 med = statistics.median
-prev = None
+prev = first = None
 for step, v in by.items():
     b, st, rp = [r[3] for r in v], [r[9] for r in v], [r[10] for r in v]
     ratio = (f"{med(b) / am:.2f}", f"{med(rp) / am:.2f}") if a_runs else ("-", "-")
-    gain = lambda now, before: f"{before - now:+.1f} s ({(before - now) / before:+.1%})"
-    gains = (gain(med(b), prev[0]), gain(med(rp), prev[1])) if prev else ("-", "-")
+    gain = lambda now, before: f"{(before - now) / before:+.1%} ({before - now:+.1f} s)"
+    cur = (med(b), med(rp))
+    gains = (gain(cur[0], prev[0]), gain(cur[1], prev[1]), gain(cur[0], first[0]), gain(cur[1], first[1])) if prev \
+        else ("-",) * 4
     print(f"| {step} | {len(v)} | {med(b):.1f} ({min(b):.1f}–{max(b):.1f}) | {med(st):.1f} ({min(st):.1f}–{max(st):.1f}) | "
-          f"{med(rp):.1f} ({min(rp):.1f}–{max(rp):.1f}) | {ratio[0]} | {ratio[1]} | {gains[0]} | {gains[1]} |")
-    prev = (med(b), med(rp))
+          f"{med(rp):.1f} ({min(rp):.1f}–{max(rp):.1f}) | {ratio[0]} | {ratio[1]} | {' | '.join(gains)} |")
+    prev, first = cur, first or cur
