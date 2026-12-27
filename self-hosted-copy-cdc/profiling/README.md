@@ -1,7 +1,8 @@
 # Profiling a Copy run
 
-Diagnostics run next to a B run (`rig/run-copy.sh`) to find where its replay time goes, and the analysis of what
-they record. None of them changes the run; a profiler adds overhead, so runs with one locate time and are not timed.
+Diagnostics run next to a B run (`rig/run-copy.sh`) to find where its replay time goes, the analysis of what they
+record, the builds of patched server images and the queues that ran a profile's runs. No collector changes the run;
+a profiler adds overhead, so runs with one locate time and are not timed.
 Collectors write into an output directory on the host they run on (default `~/probe/<label>`); copy it back
 afterwards. The shell scripts need what the harness hosts already have (Docker, sudo on the DB hosts); the Python
 scripts need only the standard library.
@@ -37,6 +38,49 @@ container, whose JRE has no `jcmd`. `rate-probe.sh` and `txn-cost.sh` take `STOR
 From `rate-probe.sh` lines, per window: captured events/s = change of the tail sequence / seconds, read events/s =
 change of the read position / seconds, read lag = tail − read. CPU and memory per process over the replay come
 from the harness's own sampler: `python3 rig/sample_summary.py <run dir> <run dir>/phases.jsonl`.
+
+## Patched server images
+
+Both scripts run on a host with Docker and the base image (the runtime host). They take the tapstate sources of one
+commit in `SRC_DIR` (for example `git -C <checkout> archive <commit> <paths> | tar x -C <dir>`), compile them with
+javac 21 against the image's own classes and jars, replace only classes inside the image's `tapstate.jar`, and
+label the new image `io.tapstate.benchmark.patched-commit=<commit>` (see Running in the top-level README); the base
+revision label that `rig/run-on-cluster.sh` checks stays.
+
+| Script | Replaces |
+| --- | --- |
+| `patch-image-classes.sh BASE_IMAGE NEW_TAG COMMIT SOURCE...` | the classes of each source file, compiled together, in its module's jar |
+| `patch-image-module.sh BASE_IMAGE NEW_TAG COMMIT MODULE_DIR` | every class of one module, compiled against the image's other jars, in that module's jar |
+
+The images of the Copy profile, each from `copybench/tapstate:1b8c0e08` and a commit of the DaladaLee/tapstate fork.
+They were built by these steps with the sources sent inline and without the patched-commit label.
+
+| Image | Script | Commit | Sources |
+| --- | --- | --- | --- |
+| `-diag1` | classes | `7ac8fec81835930ec96bc81b2cb13746870117d4` | `runtime/srs/src/main/java/io/tapstate/runtime/srs/NativeSrsCaptureRunUnit.java` |
+| `-diag2` | classes | `b8dc9916a5d4aa1140d748e53d44458da981a3ca` | that and `adapters/adapter-pdk/src/main/java/io/tapstate/adapters/pdk/PdkCapturePort.java` |
+| `-diag4` | classes | `9cd1589dd081494462e98b1b4a7d036af634f179` | those and `adapters/adapter-mongo-store/src/main/java/io/tapstate/adapters/mongostore/MongoSrsLogStore.java` |
+| `-diag5` | classes | `44bd4c38b6a62682e37e46284a16df50a1205550` | the same three |
+| `-split` | module | `1b14f236cb82a1d21026ddd8f9a0ce9b03f54a91` | `adapters/adapter-mongo-store` |
+
+## Run queues
+
+`queues/` holds the Bench Host scripts that ran a profile's runs one after another with `rig/run-on-cluster.sh`;
+each header lists its runs, image and JVM options. They append progress to a queue log under
+`~/copybench/results` and keep the lease.
+
+| Script | Cluster | Runs |
+| --- | --- | --- |
+| `trim-page-ab.sh ENV_ID` | a ready one | c1, f2, c2, f3: diag 4, default trim page against 100,000 |
+| `trim-publish-last.sh ENV_ID` | the same, after the previous | e5, e6: diag 5, with the store's `serverStatus` timeline |
+| `trim-page-profile.sh ENV_ID` | the same, after the previous | p1: diag 4, page 100,000, wall-clock profile and store timeline |
+| `write-conflict-profile.sh` | leases one | wc1: unmodified image, store profiler |
+| `split-ab.sh` | leases one | builds `-split`; k1, s1, k2, s2, k3, s3 alternating unmodified and split, then wc2 with the store profiler |
+| `direct-writer.sh` | `split-ab.sh`'s, after it | d1, d2, d3: path A only |
+
+`trim-publish-last.sh` and `trim-page-profile.sh` start collectors that run detached, so they expect a copy of
+`profiling/` on the nodes (`NODE_PROFILING`, default `~/profiling`); `write-conflict-profile.sh` and `split-ab.sh`
+send the scripts they need over `bench ssh`.
 
 ## Example
 
