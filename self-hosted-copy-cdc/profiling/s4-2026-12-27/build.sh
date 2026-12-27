@@ -1,0 +1,20 @@
+#!/bin/sh
+# build.sh TAG COMMIT SRC_TGZ: on the Bench Host. Builds copybench/tapstate:TAG on the runtime node from
+# copybench/tapstate:1b8c0e08 with adapters/adapter-mongo-store recompiled from SRC_TGZ (a tar.gz of that module's
+# sources at COMMIT, e.g. `git archive COMMIT adapters/adapter-mongo-store | gzip`), via ../patch-image-module.sh.
+# With LOAD=1 it first loads the base image tarball from ~/copybench/artifacts into the runtime node.
+#   LOAD=1 sh build.sh 1b8c0e08-split 1b14f236cb82a1d21026ddd8f9a0ce9b03f54a91 ~/s4/src-1b14f236c.tgz
+set -e
+D=$(cd "$(dirname "$0")" && pwd)
+. "$D/lib.sh"
+TAG=$1 COMMIT=$2 SRC=$3
+if [ "${LOAD:-}" = 1 ]; then
+  { echo "base64 -d > /tmp/base.tgz <<'IMGEOF'"; base64 "$HOME/copybench/artifacts/tapstate-1b8c0e08.tar.gz"; echo IMGEOF
+    echo "gunzip -c /tmp/base.tgz | docker load; rm -f /tmp/base.tgz"; } | on runtime
+  log "base image loaded"
+fi
+{ echo "rm -rf ~/src-$COMMIT; mkdir -p ~/src-$COMMIT; base64 -d <<'SRCEOF' | tar xz -C ~/src-$COMMIT"; base64 "$SRC"; echo SRCEOF
+  echo "cat > ~/patch-image-module.sh <<'SHEOF'"; cat "$D/../patch-image-module.sh"; echo SHEOF
+  echo "SRC_DIR=~/src-$COMMIT sh ~/patch-image-module.sh copybench/tapstate:1b8c0e08 copybench/tapstate:$TAG $COMMIT adapters/adapter-mongo-store"
+} | on runtime
+log "built copybench/tapstate:$TAG from $COMMIT"

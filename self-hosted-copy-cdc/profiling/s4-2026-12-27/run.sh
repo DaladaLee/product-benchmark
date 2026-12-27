@@ -1,0 +1,54 @@
+#!/bin/sh
+# run.sh LABEL IMAGE_TAG: on the Bench Host. One Medium B run (path B only, full reset by rig/run-on-cluster.sh) of
+# copybench/tapstate:IMAGE_TAG on the lease in ~/s4/env, with store-probe.sh on the store for the whole run.
+# PHASE_A=1 adds: the runtime wall-clock profile (rt.sh), the store profiler (prof-on.js / prof-off.js, plus the
+# mongod log lines of commitTransaction and srs_log_bounds) and a 60 s perf profile of mongod 40 s after the
+# server start (perf.sh). Results: ~/copybench/results/<env>---LABEL/ (run-on-cluster's, plus nodes/*/probe/LABEL).
+# The harness is the copy of self-hosted-copy-cdc in ~/s4/shc (its commit in ~/s4/shc/COMMIT).
+#   sh run.sh b_medium_base1 1b8c0e08-split
+#   PHASE_A=1 sh run.sh b_medium_l1 1b8c0e08-split
+set -u
+D=$(cd "$(dirname "$0")" && pwd)
+. "$D/lib.sh"
+L=$1 IMG=copybench/tapstate:$2
+RES=$HOME/copybench/results/$ENV---$L
+ship() { echo "mkdir -p ~/probe/$L; cat > ~/probe/$2 <<'SHIPEOF'"; cat "$D/$1"; echo SHIPEOF; }
+if [ "${PHASE_A:-}" = 1 ]; then
+  { ship rt.sh rt.sh; echo "rm -rf ~/probe/$L; mkdir -p ~/probe/$L; setsid nohup sh ~/probe/rt.sh $L wall > ~/probe/rt-$L.out 2>&1 < /dev/null &"; } | on runtime
+fi
+log "start $L image=$IMG harness=$(cat ~/s4/shc/COMMIT) phaseA=${PHASE_A:-0}"
+cd ~/s4/shc || exit 1
+TAPSTATE_IMAGE=$IMG SIZE=medium sh rig/run-on-cluster.sh "$ENV" - "$L" > "$RES.out" 2>&1 &
+PID=$!
+until grep -q "$L started" "$RES/steps.log" 2>/dev/null; do kill -0 $PID 2>/dev/null || break; sleep 3; done
+{ echo "rm -rf ~/probe/$L"; ship store-probe.sh store-probe.sh; echo "setsid nohup sh ~/probe/store-probe.sh $L 14 > ~/probe/sp-$L.out 2>&1 < /dev/null &"; } | on store
+log "$L store probe launched"
+if [ "${PHASE_A:-}" = 1 ]; then
+  { ship prof-on.js $L/prof-on.js; ship prof-off.js $L/prof-off.js; ship perf.sh perf.sh
+    echo "sudo docker cp ~/probe/$L/prof-on.js mongod:/tmp/prof-on.js; sudo docker cp ~/probe/$L/prof-off.js mongod:/tmp/prof-off.js"
+    echo "setsid nohup sh -c 'sudo docker exec mongod mongosh --quiet /tmp/prof-on.js > ~/probe/$L/prof-on.out 2>&1' > /dev/null 2>&1 < /dev/null &"; } | on store
+  log "$L store profiler launched"
+  until [ "$(echo "grep -c '^== start the Tapstate server' ~/copybench/runs/$L.log 2>/dev/null || true" | on runtime)" = 1 ]; do
+    kill -0 $PID 2>/dev/null || break; sleep 5; done
+  sleep 40
+  echo "setsid nohup sh ~/probe/perf.sh $L 60 > ~/probe/perf-$L.out 2>&1 < /dev/null &" | on store
+  log "$L perf launched"
+fi
+wait $PID; RC=$?
+B=$(python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); print(s["startToMatchSeconds"], "verify", s["verify"], "srsOk", s["srsOk"])' "$RES/$L/summary.json" 2>/dev/null)
+[ "$RC" = 0 ] && log "end $L rc=0 B=$B" || log "FAIL $L rc=$RC B=$B (see $RES.out)"
+if [ "${PHASE_A:-}" = 1 ]; then
+  { echo "sudo docker exec mongod mongosh --quiet /tmp/prof-off.js > ~/probe/$L/profile.jsonl 2> ~/probe/$L/prof-off.err"
+    echo "sudo docker logs --since 20m mongod 2>&1 | grep -E 'commitTransaction|srs_log_bounds' > ~/probe/$L/mongod-slow.log || true"
+    echo "gzip -f ~/probe/$L/profile.jsonl ~/probe/$L/mongod-slow.log"; } | on store
+  log "$L store profile collected"
+fi
+# The probe only needs to cover the run: stop it (and its in-container mongosh loop) once the run is done.
+echo "sudo pkill -f 'const end = Date.now' || true; pkill -f 'top -H -b -d 1' || true" | on store
+echo "pkill -f 'probe/store-probe.sh $L' || true" | on store
+for r in runtime store; do
+  until [ "$(echo "pgrep -f 'probe/(rt|store-probe|perf).sh $L' > /dev/null && echo busy || echo idle" | on $r)" = idle ]; do sleep 5; done
+  mkdir -p "$RES/nodes/$r/probe"
+  echo "cd ~/probe && tar cz --exclude=perf.data $L \$(ls rt-$L.out sp-$L.out perf-$L.out 2>/dev/null) | base64" | on $r | base64 -d | tar xz -C "$RES/nodes/$r/probe" \
+    && log "$L $r probe pulled ($(find "$RES/nodes/$r/probe" -type f | wc -l) files)" || log "FAIL $L $r probe pull"
+done
