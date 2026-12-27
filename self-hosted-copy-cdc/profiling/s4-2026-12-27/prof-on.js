@@ -13,7 +13,9 @@ for (const n of names) {
   d.setProfilingLevel(0); d.system.profile.drop();
   d.createCollection("system.profile", {capped: true, size: 512 * 1024 * 1024});
   const ev = n + ".srs_events";
-  const f = {$or: [
+  // PROFILE_ALL (set by run.sh as a first line) records every operation of the cache db instead: each statement of an
+  // append transaction then has its own entry (the existence query, the event insert, bounds, daily, capabilities).
+  const f = (typeof PROFILE_ALL !== "undefined" && PROFILE_ALL) ? {ns: {$exists: true}} : {$or: [
     {ns: ev, op: "update", "command.q._id.seq": {$mod: [100, 0]}},
     {ns: ev, op: "insert"},
     {ns: ev, op: "remove"},

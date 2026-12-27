@@ -7,6 +7,7 @@
 # The harness is the copy of self-hosted-copy-cdc in ~/s4/shc (its commit in ~/s4/shc/COMMIT).
 #   sh run.sh b_medium_base1 1b8c0e08-split
 #   PHASE_A=1 sh run.sh b_medium_l1 1b8c0e08-split
+#   PHASE_A=1 PROFILE_ALL=1 sh run.sh b_medium_w1 split-insert-new   # store profiler records every cache-db operation
 set -u
 D=$(cd "$(dirname "$0")" && pwd)
 . "$D/lib.sh"
@@ -24,7 +25,8 @@ until grep -q "$L started" "$RES/steps.log" 2>/dev/null; do kill -0 $PID 2>/dev/
 { echo "rm -rf ~/probe/$L"; ship store-probe.sh store-probe.sh; echo "setsid nohup sh ~/probe/store-probe.sh $L 14 > ~/probe/sp-$L.out 2>&1 < /dev/null &"; } | on store
 log "$L store probe launched"
 if [ "${PHASE_A:-}" = 1 ]; then
-  { ship prof-on.js $L/prof-on.js; ship prof-off.js $L/prof-off.js; ship perf.sh perf.sh
+  { echo "mkdir -p ~/probe/$L; echo 'const PROFILE_ALL = ${PROFILE_ALL:-0};' > ~/probe/$L/prof-on.js; cat >> ~/probe/$L/prof-on.js <<'SHIPEOF'"
+    cat "$D/prof-on.js"; echo SHIPEOF; ship prof-off.js $L/prof-off.js; ship perf.sh perf.sh
     echo "sudo docker cp ~/probe/$L/prof-on.js mongod:/tmp/prof-on.js; sudo docker cp ~/probe/$L/prof-off.js mongod:/tmp/prof-off.js"
     echo "setsid nohup sh -c 'sudo docker exec mongod mongosh --quiet /tmp/prof-on.js > ~/probe/$L/prof-on.out 2>&1' > /dev/null 2>&1 < /dev/null &"; } | on store
   log "$L store profiler launched"
