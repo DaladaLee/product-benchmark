@@ -9,6 +9,7 @@
 #   PHASE_A=1 sh run.sh b_medium_l1 1b8c0e08-split
 #   PHASE_A=1 PROFILE_ALL=1 sh run.sh b_medium_w1 split-insert-new   # store profiler records every cache-db operation
 #   PROBE_TARGET=1 adds store-probe.sh on the target too (results under nodes/target/probe/LABEL)
+#   PROBE_TARGET=1 sh run.sh a_medium_wa1 9a0e9e78   # a label starting with a_ runs path A with the same probes
 # An image built by build-full.sh (its commit recorded in ~/s4/revs/IMAGE_TAG) runs with TAPSTATE_REVISION set to it.
 set -u
 D=$(cd "$(dirname "$0")" && pwd)
@@ -23,7 +24,10 @@ if [ "${PHASE_A:-}" = 1 ]; then
 fi
 log "start $L image=$IMG harness=$(cat ~/s4/shc/COMMIT) phaseA=${PHASE_A:-0}"
 cd ~/s4/shc || exit 1
-TAPSTATE_IMAGE=$IMG SIZE=medium sh rig/run-on-cluster.sh "$ENV" - "$L" > "$RES.out" 2>&1 &
+# A label starting with a_ runs path A (the direct writer) instead, with the same probes.
+case $L in a_*) AB="$L -" ;; *) AB="- $L" ;; esac
+# shellcheck disable=SC2086
+TAPSTATE_IMAGE=$IMG SIZE=medium sh rig/run-on-cluster.sh "$ENV" $AB > "$RES.out" 2>&1 &
 PID=$!
 until grep -q "$L started" "$RES/steps.log" 2>/dev/null; do kill -0 $PID 2>/dev/null || break; sleep 3; done
 { echo "rm -rf ~/probe/$L"; ship store-probe.sh store-probe.sh; echo "setsid nohup sh ~/probe/store-probe.sh $L 14 > ~/probe/sp-$L.out 2>&1 < /dev/null &"; } | on store
