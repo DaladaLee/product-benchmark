@@ -216,7 +216,7 @@ EOF
 # The server starts once every database node is as idle as before path A's timer (rig/wait-quiet.sh).
 quiet_point "$RUN"
 # Target-side write counters (rig/lib.sh); PROFILE=1 also profiles the target db.
-BEFORE=$(mongo "$TARGET_URI" "$COUNTERS")
+BEFORE=$(mongo "$TARGET_URI" "$(counters "$TGT_DB.$COLL")")
 [ "$PROFILE" != 1 ] || mongo "$TARGET_URI" "const d = db.getSiblingDB('$TGT_DB'); d.setProfilingLevel(0); d.system.profile.drop();
   d.createCollection('system.profile', {capped: true, size: 1024 * 1024 * 1024}); return d.setProfilingLevel(2).ok;" > /dev/null
 
@@ -253,7 +253,7 @@ AWAIT_RC=0
 wait "$AWAIT_PID" || AWAIT_RC=$?
 [ "$AWAIT_RC" = 0 ] || { echo "run-copy: await-writes failed (exit $AWAIT_RC), see $RUN/await-writes.json" >&2; exit 1; }
 MATCH_MS=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["firstMatchEpochMs"])' "$RUN/await-writes.json")
-AFTER=$(mongo "$TARGET_URI" "$COUNTERS")
+AFTER=$(mongo "$TARGET_URI" "$(counters "$TGT_DB.$COLL")")
 SRS_AFTER_REPLAY=$(srs_bounds)
 RC=0
 copybench verify "$TGT_URI" "$TGT_DB" verify.json || RC=$?

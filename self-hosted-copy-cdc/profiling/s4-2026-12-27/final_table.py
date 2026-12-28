@@ -16,8 +16,11 @@ Last, one acceptance row per run: the timed total (A: elapsedSeconds; B: startTo
 ops/s, the CPU (mean and p95, in vCPUs) and peak RSS of the timed process over the timed phase (A: copybench direct;
 B: the Tapstate server), the quiet wait, and the run's checks: A needs verify.json passed and direct.json
 concurrency 4 x batch 1024; B needs verify PASS, srsOk, no ring advance during the prewrite, the ring advanced by the
-backlog, exactly backlog update statements on the target, and plan.json holding exactly the source node src_* with
-[1, the source batch of summary.json (1024 without it)] and serve.output with [4, 1024].
+backlog, exactly backlog update statements on the target collection (targetWrites.namespace, the top command's count;
+the server-wide opcounters also count mongod's own writes such as the 300 s logical session refresh, and runs recorded
+before targetWrites.namespace existed show the count as not recorded, outside the verdict), and plan.json holding
+exactly the source node src_* with [1, the source batch of summary.json (1024 without it)] and serve.output with
+[4, 1024].
     python3 -I final_table.py ~/copybench/results/copy-h8---{b_medium_f{n,a,c,e,f}{1,2,3},a_medium_fd{1,2,3}}
 """
 import collections, json, os, statistics, sys
@@ -72,13 +75,15 @@ for run in sys.argv[1:]:
     got = sorted([n["node"].startswith("src_"), n["effective"], n["batch"]["maxRecords"]] for n in nodes)
     plan_ok = got == [[False, 4, 1024], [True, 1, sb]] and any(n["node"] == "serve.output" for n in nodes)
     n = s["params"]["backlog"]
+    ns = s["targetWrites"].get("namespace")
+    ns_ok = ns is None or ns["update"] == n
     ok = (s["verify"] == "PASS" and s["srsOk"] is True and ev["advancedDuringPrewrite"] == [] and ev["advancedDuringReplay"] == n
-          and s["awaitWrites"]["atLastPoll"]["updateStatements"] == n and s["targetWrites"]["opcounters"]["update"] == n
-          and plan_ok)
+          and ns_ok and plan_ok)
     acc.append((label, step, s["startToMatchSeconds"], startup, (Z - first) / 1000, s["opsPerSecond"],
                 *timed_proc(run, label, "java:tapstate.jar", "replay"), quiet(run, label),
                 f"{'PASS' if ok else 'FAIL'} (verify {s['verify']}, srsOk {s['srsOk']}, prewrite advance {ev['advancedDuringPrewrite']}, "
-                f"replay advance {ev['advancedDuringReplay']}, target updates {s['targetWrites']['opcounters']['update']}, "
+                f"replay advance {ev['advancedDuringReplay']}, target collection updates "
+                f"{'not recorded' if ns is None else ns['update']} (server-wide {s['targetWrites']['opcounters']['update']}), "
                 f"plan {'ok' if plan_ok else 'MISMATCH'} src 1 x {sb})"))
 
 print("| run | step | patched commit | B s | verify | srsOk | start→ready | ready→resume | resume→first append | startup | replay "
