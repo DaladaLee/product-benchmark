@@ -10,10 +10,13 @@
 #   PHASE_A=1 PROFILE_ALL=1 sh run.sh b_medium_w1 split-insert-new   # store profiler records every cache-db operation
 #   PROBE_TARGET=1 adds store-probe.sh on the target too (results under nodes/target/probe/LABEL)
 #   PROBE_TARGET=1 sh run.sh a_medium_wa1 9a0e9e78   # a label starting with a_ runs path A with the same probes
+# An image built by build-full.sh (its commit recorded in ~/s4/revs/IMAGE_TAG) runs with TAPSTATE_REVISION set to it.
 set -eu
 D=$(cd "$(dirname "$0")" && pwd)
 . "$D/lib.sh"
 L=$1 IMG=copybench/tapstate:$2
+# An image built by build-full.sh runs with the revision it was built from, which run-on-cluster.sh checks.
+[ ! -f ~/s4/revs/"$2" ] || export TAPSTATE_REVISION="$(cat ~/s4/revs/"$2")"
 RES=$HOME/copybench/results/$ENV---$L
 ship() { echo "mkdir -p ~/probe/$L; cat > ~/probe/$2 <<'SHIPEOF'"; cat "$D/$1"; echo SHIPEOF; }
 if [ "${PHASE_A:-}" = 1 ]; then

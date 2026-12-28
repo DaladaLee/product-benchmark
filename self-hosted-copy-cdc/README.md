@@ -46,8 +46,8 @@ Everything else is harness: data generation, load / prewrite / verify, deploymen
 **Aligned between A and B:** write form (`$set` of the full document as an upsert on `_id`, ordered bulk writes);
 writer parallelism 4; batch ceiling 1024 ops; `w: majority, j: true`; before both timers the harness waits for the
 source, store and target to go quiet (each node first, then all three again as confirmation, each wait up to
-300 s, so up to about 30 minutes in all), and a run whose nodes were not quiet at the timer is logged as NOT
-QUIET ([docs/method.md](docs/method.md#quiet-start)). `run-copy.sh` checks Copy's resolved plan: exactly
+300 s, so up to about 30 minutes in all), and a run whose nodes were not quiet at the timer fails
+acceptance ([docs/method.md](docs/method.md#quiet-start)). `run-copy.sh` checks Copy's resolved plan: exactly
 the source node with parallelism 1 and batch `SOURCE_BATCH` (1024 by default) and the sink `serve.output` with 4 and
 1024.
 **Deliberately not aligned:** how full Copy's batches actually get. A always sends full 1024-op batches; how many
@@ -170,7 +170,7 @@ Why each timer starts and stops where it does: [docs/method.md](docs/method.md#t
 | `tapstate/` | B: pipeline YAML (`pipeline/`), server image build and on-prem install. |
 | `rig/` | Harness scripts: shared parameters (`params.env`), one run per path, node reset, host facts, per-second sampling, the pair and campaign runners on the Bench Host and the results renderer. |
 | `docs/` | Method (what is timed and why) and lessons (problems solved while building the benchmark). |
-| `profiling/` | Optional diagnostics next to a run (async-profiler, store counters, store profiler, perf) and their analysis; see [profiling/README.md](profiling/README.md). |
+| `profiling/` | Optional diagnostics next to a run (async-profiler, store counters, store profiler, perf) and their analysis; full image builds of other revisions (`s4-2026-12-27/build-full.sh`), the step-by-step stacked campaign (`final.sh`) and its result table (`final_table.py`); see [profiling/README.md](profiling/README.md). |
 
 ## Running
 
@@ -236,6 +236,9 @@ TAPSTATE_JAVA_OPTS="-XX:MaxRAMPercentage=65.0 -Dtapstate.hz.heartbeat-interval=1
 ```sh
 SOURCE_TEMPLATE=source-batch.tap.yml SOURCE_BATCH=8192 sh rig/run-on-cluster.sh <env-id> - b_medium_1
 ```
+
+An image of another revision (a full build with `tapstate/build-image.sh <commit>`) runs with `TAPSTATE_REVISION` set
+to that commit, which `run-on-cluster.sh` then expects as the image's revision label.
 
 Every B run writes `server.json` into its run directory: `imageId`, `imageTag`, `baseRevision` (the revision
 label), `patchedCommit` (`null` without the label), `javaToolOptions` (as set in the running container) and

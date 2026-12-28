@@ -103,9 +103,9 @@ python3 profiling/serverstatus_delta.py store/probe/<label>/ss-store.jsonl <run 
 python3 profiling/store_profiler_table.py store/probe/<label>/profile.jsonl.gz <run dir>/summary.json
 ```
 
-## S4 profile (`s4-2026-12-27/`)
+## S4 profile and campaigns (`s4-2026-12-27/`)
 
-The scripts of the later Copy profiles (S4, the serial SRS append). The Bench Host ones
+The scripts of the later Copy profiles (S4, the serial SRS append) and of the stacked campaigns. The Bench Host ones
 source `lib.sh`: the lease id in `~/s4/env`, the harness copy in `~/s4/shc` (its commit in `~/s4/shc/COMMIT`, logged
 with every run) and progress lines in `~/copybench/results/s4-progress.log`. Each run's results land in
 `~/copybench/results/<env>---<label>/`: the run directory of `rig/run-on-cluster.sh` plus `nodes/<role>/probe/<label>/`.
@@ -129,6 +129,57 @@ with every run) and progress lines in `~/copybench/results/s4-progress.log`. Eac
 | Script | Builds |
 | --- | --- |
 | `build.sh TAG COMMIT SRC_TGZ` | `copybench/tapstate:TAG` on the runtime node: `BASE` (default `copybench/tapstate:1b8c0e08`) with `MODULE` (default `adapters/adapter-mongo-store`) recompiled from `SRC_TGZ` by `../patch-image-module.sh`, or only the classes in `SOURCES` by `../patch-image-classes.sh`; `LOAD=1` loads the base tarball first |
+| `build-full.sh COMMIT...` | `copybench/tapstate:<first 8 hex of COMMIT>` by `../../tapstate/build-image.sh` from a clone of the fork on the runtime node, checks the revision label and records COMMIT in `~/s4/revs/<tag>`, which `run.sh` passes as `TAPSTATE_REVISION` |
+
+### Campaigns
+
+`queue.sh LABEL:IMAGE_TAG...` runs `run.sh` per argument in turn. `final.sh ROUNDS` runs, per round, one B run per
+step of `STEPS` (`label-prefix:image[:hb][:o8] ...`) and one A run after them (`A_FIRST=1` before them, `A_RUNS=0`
+none), A through `run.sh` with an `a_` label so that both paths have the store and target probed; `FIRST` is the
+first round. It stops at the first failed run or when `~/s4/stop`
+exists. The step flags set the server and source configuration:
+
+| Flag | Server JVM options | Source document, batch |
+| --- | --- | --- |
+| none | `tapstate/install.sh`'s default (`-XX:MaxRAMPercentage=65.0`) | `source.tap.yml`, 1024 |
+| `hb` | `-XX:MaxRAMPercentage=65.0 -Dtapstate.hz.heartbeat-interval=1s` (1 s Hazelcast heartbeat, same heap) | as without it |
+| `o8` | as without it | `source-batch.tap.yml`, 8192 |
+
+### Codes and image tags
+
+The scripts' comments and default steps name the changes O1–O6 and O8 (no change was ever coded O7) and images by
+tag. All commits are in the fork `DaladaLee/tapstate`: branches as given, `wip-*` images built from the tag
+`wip-2026-12-27-<name>`, except `wip-diag-admit`, built from the branch `diag-2026-12-27-o4-admit`. Images tagged with
+8 hex digits are full builds of that commit (`build-full.sh`); the others are class or module patches of
+`copybench/tapstate:1b8c0e08` or of an image before them (`build.sh`).
+
+| Code | Change | Image tag | Branch or tag | Commit |
+| --- | --- | --- | --- | --- |
+| main | Tapstate `main` the stack starts from | `2d9555ec` | `final-2026-12-27-main` | `2d9555ecdd57c112c6e680d2280a653c00d40529` |
+| split | SRS log bounds split into a head and a tail document | `1b8c0e08-split` | `split-2026-12-27-base` | `1b14f236cb82a1d21026ddd8f9a0ce9b03f54a91` |
+| split | the same on main (tapstate/tapstate#2018) | `6ed63bd6` | `final-2026-12-27-split` | `6ed63bd606b67df7f9d620e8f7fa6125595095a7` |
+| O1 | new SRS events inserted directly instead of upserted | `split-insert-new` | `split-2026-12-27-insert-new` | `49c173b9148ed84d343ec606de8e0b78b53679c9` |
+| O1 | the same on main | `a649628a` | `final-2026-12-27-o1` | `a649628a46d0750ab03d99fc198600a17b03c735` |
+| (dropped) | events upserted with `ReplaceOneModel` | `split-replace-one` | `split-2026-12-27-replace-one` | `2f8be20623675fa3e14661da7db21c3a35b6b484` |
+| O2 | the hot ring read a range at a time | `wip-s1` | tag `wip-2026-12-27-s1` | `4006fca5b0723f53a93681d2d314ce626555743a` |
+| O2 | with its fixes, on O1 | `wip-final-o2` | tag `wip-2026-12-27-final-o2` | `f857b384d45d3d7d9a82df806a1a3db043c610e0` |
+| O2 | the same on main | `f3ed0fb6` | `final-2026-12-27-o2` | `f3ed0fb65af6fd37e814282921f5404dc94ef43f` |
+| O3 | capture hand-off pipelined, one batch in flight | `wip-s2` | tag `wip-2026-12-27-s2` | `22a2baa3cc8e1eb6da27e0a9e5b41c67592610a8` |
+| O3 | with its first fixes | `wip-o3fix3` | tag `wip-2026-12-27-o3fix3` | `19accd5e6c9c4f808bb1d35cc7575422c4e0bc1e` |
+| O3 | the same on O2 | `wip-final-o3` | tag `wip-2026-12-27-final-o3` | `c7220ed79105d9c3f48aae2814ec41c04493bf16` |
+| O3 | rewritten (O3v2), on O2 | `wip-final-o3v2` | tag `wip-2026-12-27-final-o3v2` | `838d933ee5e6aeee67e03e0ff835570c8eaf8cb2` |
+| O3 | the rewrite with its fixes on main, after O4 | `9a0e9e78` | `final-2026-12-27-o3` | `9a0e9e787ce37ae2d3375fce5b48c76f5b871dee` |
+| (dropped) | capture reconcile retried 1 s after an error | `wip-o4` | tag `wip-2026-12-27-o4` | `bf0718a28042a1fe84b1be3e250ab54989fbb071` |
+| (diagnostic) | log lines in the shared capture admission | `wip-diag-admit` | `diag-2026-12-27-o4-admit` | `7ba8ed5703fcb964ce27e25f2d7c6675978e708e` |
+| O4 | a source refused a capture permit retried at 1, 2, 4, 8 s | `wip-o4b` | tag `wip-2026-12-27-o4b` | `4d45bb9562f04296ef30672d560262f239eb6d10` |
+| O4 | with its fixes, on O3 | `wip-final-o4` | tag `wip-2026-12-27-final-o4` | `57cb26e58d616a0623aa0ffb3899eb85945b1cba` |
+| O4 | the same on O3v2 | `wip-final-o4v2` | tag `wip-2026-12-27-final-o4v2` | `718d4e3634178036a7688b684f3bca33b29765d1` |
+| O4 | the same on main, on O2 | `930cafaa` | `final-2026-12-27-o4` | `930cafaab39fa6729d35c5b212e24d4e52d979d0` |
+| O5 | 1 s Hazelcast heartbeat, a server option | step flag `hb` | – | – |
+| O6a (dropped) | 2000 events per delivery, rings of 4096 | `34c8aad0` | `opt-2026-12-27-o6` | `34c8aad0f657d4e6851569fa296833f6c9652ea2` |
+| O6b (dropped) | hand-off depth 2, on O3 | – | parent of `opt-2026-12-27-o6b` | `027358c45c143fb05e06d596d71fa6a0962e7b1f` |
+| O6b (dropped) | with its fixes | `48673c79` | `opt-2026-12-27-o6b` | `48673c7921a71d4e3ffffc28acb18c4279b1b0b7` |
+| O8 | source execution batch 8192, a pipeline setting | step flag `o8` | – | – |
 
 ### Analyse
 
@@ -141,15 +192,18 @@ with every run) and progress lines in `~/copybench/results/s4-progress.log`. Eac
 | `wt_timeline.py RUN_DIR [STEP_S] [ROLE]` | `ss.jsonl`, `disk.txt`, `mongod-slow.log.gz` if present | per window over the replay (path A: over the direct writer's timer): checkpoints, MB reconciled, journal MB and syncs, disk writes, MB/s, ms per write and util, mean commit ms, `srs_events` update time; `ROLE` `target` reads the target's probe |
 | `perf_frames.py PERF_SCRIPT_GZ [ROOT_FRAME]` | `perf-script.txt.gz` | samples per command kind of the conn threads, then for stacks holding `ROOT_FRAME` (default the update command) the share per bucket (allocator, WiredTiger, oplog, index keys, pipeline parse, ...) and the top leaf frames |
 | `ab_table.py RUN_DIR...` | `summary.json`, `server.json`, `ss.jsonl` | per run: image, patched commit, B seconds, verify, srsOk, `srs_events` update and insert counts and store ms per 1,000 events, aborted transactions; median and min–max per image |
+| `final_table.py --order STEP,... RUN_DIR...` | the run directories, `quiet.json`, `plan.json`, `srs-evidence.json`, `phases.jsonl`, `sample-<role>.jsonl` | per B run: B split into startup (to the first SRS append) and replay, quiet wait; per A run: elapsed and preparation; per step of `--order` (label prefixes, base step first; a label matching no step, a step without runs, or a step whose runs differ in image, JVM options or source batch stops it): medians and min–max over the accepted runs, B / A and replay / A, Copy's share of the direct rate on the replay and the total rate, the rate change over the previous and the first step, the server's CPU-seconds; per run the checks (quiet at the timer among them), and the excluded runs, which no aggregate uses; per run and process (copybench, the server, the three mongod) over the timed phase: CPU p50 / mean / p95, CPU-seconds, peak RSS, VmHWM |
 
 `../s4-2026-12-26/commit_join.py` and `../s4-2026-12-26/q_timeline.py` read these runs as well.
 
 ### Example
 
 ```sh
-# Bench Host: one profiled run with the target probed
+# Bench Host: a full build, one profiled run with the target probed, then a campaign round
+sh profiling/s4-2026-12-27/build-full.sh <commit>
 TAPSTATE_JAVA_OPTS="-XX:MaxRAMPercentage=65.0 -Dtapstate.hz.heartbeat-interval=1s" PHASE_A=1 PROFILE_ALL=1 PROBE_TARGET=1 \
-  sh profiling/s4-2026-12-27/run.sh b_medium_w1 <image tag>
+  sh profiling/s4-2026-12-27/run.sh b_medium_w1 <first 8 hex of commit>
+A_FIRST=1 STEPS="fb:<base tag> fc:<candidate tag>:hb:o8" sh profiling/s4-2026-12-27/final.sh 1
 # anywhere, with the result directories copied back
 python3 -I profiling/s4-2026-12-27/s4_split.py <env>---b_medium_w1
 python3 -I profiling/wall_stages.py <env>---b_medium_w1/nodes/runtime/probe/b_medium_w1 <env>---b_medium_w1/b_medium_w1/summary.json
@@ -157,6 +211,7 @@ python3 -I profiling/s4-2026-12-26/q_timeline.py <env>---b_medium_w1
 python3 -I profiling/s4-2026-12-27/wt_timeline.py <env>---b_medium_w1 5
 python3 -I profiling/s4-2026-12-27/wt_timeline.py <env>---b_medium_w1 5 target
 python3 -I profiling/s4-2026-12-26/commit_join.py <env>---b_medium_w1
+python3 -I profiling/s4-2026-12-27/final_table.py --order fb,fc <env>---a_medium_fd1 <env>---b_medium_fb1 <env>---b_medium_fc1
 ```
 
 ## 12-28 profile of the final stack (`s4-2026-12-28/`)

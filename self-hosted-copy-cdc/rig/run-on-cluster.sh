@@ -147,7 +147,8 @@ reset_all() {
 # wait to the confirmation), each node's first verdict and its confirming readings, taken right before the timer.
 # Each wait-quiet.sh call gives up after QUIET_TIMEOUT_S (rig/params.env), so the whole wait takes at most six of them.
 # A node that gives up (quiet false) does not hold the timer back; the run goes on,
-# its quiet.json says so. A node without a verdict fails the run.
+# its quiet.json says so and profiling/s4-2026-12-27/final_table.py fails its acceptance. A node without a verdict
+# fails the run.
 quiet() {
   q0=$(date +%s%3N)
   for r in source store target; do echo "TIMEOUT_S=$QUIET_TIMEOUT_S sh ~/self-hosted-copy-cdc/rig/wait-quiet.sh $r" | on "$r" | tail -n 1 > "$TMP/w-$r"; done
@@ -161,7 +162,7 @@ quiet() {
     sed -n 1p "$TMP/q-source"; echo ","; sed -n 1p "$TMP/q-store"; echo ","; sed -n 1p "$TMP/q-target"; echo "]}"; echo QEOF
     echo "mv ~/copybench/runs/$1.quiet-ok.tmp ~/copybench/runs/$1.quiet-ok"; } | on runtime
   if grep -q '"quiet": false' "$TMP/q-source" "$TMP/q-store" "$TMP/q-target"; then
-    log "$1 NOT QUIET at the timer after $((q1 - q0)) ms: $(cat "$TMP/q-source" "$TMP/q-store" "$TMP/q-target" | tr -d '\n')"
+    log "$1 NOT QUIET at the timer after $((q1 - q0)) ms, the run will fail acceptance: $(cat "$TMP/q-source" "$TMP/q-store" "$TMP/q-target" | tr -d '\n')"
   else
     log "$1 quiet after $((q1 - q0)) ms: $(cat "$TMP/q-source" "$TMP/q-store" "$TMP/q-target" | tr -d '\n')"
   fi
