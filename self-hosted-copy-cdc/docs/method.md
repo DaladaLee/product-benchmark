@@ -75,7 +75,8 @@ Each of the six waits gives up after `QUIET_TIMEOUT_S` (default 300 s) with `"qu
 at most about six times that (30 minutes); `quiet_point` waits that long plus one poll and 10 s per wait for the ssh
 hop, so a slow wait does not time it out. If a confirming verdict is `"quiet": false`, the run fails before its timer
 starts: `quiet_point` exits non-zero and `run-on-cluster.sh` logs FAIL NOT QUIET; a node that gives no verdict at all
-fails the run as well. `JOB_TIMEOUT_S` counts the quiet
+fails the run as well. `profiling/s4-2026-12-27/final_table.py` also fails a run whose `quiet.json` is missing or not
+quiet at the timer, which covers runs recorded before this check. `JOB_TIMEOUT_S` counts the quiet
 waits as well. Without `run-on-cluster.sh`, set `QUIET_WAIT=0` to skip the wait.
 
 `quiet.json` holds `waitMs` (from the first node's wait to the confirmation), `first` (each node's first verdict) and
@@ -85,7 +86,7 @@ waits as well. Without `run-on-cluster.sh`, set `QUIET_WAIT=0` to skip the wait.
 {"role": "target", "quiet": true, "waitMs": 7142, "endEpochMs": 1798465411597, "checkpointProgressState": 0, "wtDirtyMB": 0.6, "diskWriteMBps": 0.0, "diskUtilPct": 0, "osDirtyWritebackMB": 5.5}
 ```
 
-The wait is untimed on both paths.
+The wait is untimed on both paths; `final_table.py` prints it per run.
 
 ## Timing
 
@@ -111,4 +112,5 @@ counted twice would end the timer early; only the full check would catch it. The
 for this because mongod also writes by itself: every `logicalSessionRefreshMillis` (300 s by default) its logical
 session refresh updates and removes about 330 `config.system.sessions` entries. The write counters read right before
 and after the replay (`target-writes.json` for B, `opcounters.json` for A) hold both the server-wide counts and
-`namespace`, the benchmark collection's.
+`namespace`, the benchmark collection's; a run's statement count is checked against `namespace`
+(`profiling/s4-2026-12-27/final_table.py`).

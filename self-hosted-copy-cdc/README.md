@@ -170,7 +170,7 @@ Why each timer starts and stops where it does: [docs/method.md](docs/method.md#t
 | `tapstate/` | B: pipeline YAML (`pipeline/`), server image build and on-prem install. |
 | `rig/` | Harness scripts: shared parameters (`params.env`), one run per path, node reset, host facts, per-second sampling, the pair and campaign runners on the Bench Host and the results renderer. |
 | `docs/` | Method (what is timed and why) and lessons (problems solved while building the benchmark). |
-| `profiling/` | Optional diagnostics next to a run (async-profiler, store counters, store profiler, perf) and their analysis; see [profiling/README.md](profiling/README.md). |
+| `profiling/` | Optional diagnostics next to a run (async-profiler, store counters, store profiler, perf) and their analysis; full image builds of other revisions (`s4-2026-12-27/build-full.sh`), the step-by-step stacked campaign (`final.sh`) and its result table (`final_table.py`); see [profiling/README.md](profiling/README.md). |
 
 ## Running
 
@@ -219,6 +219,15 @@ when committing a container that holds the patched server:
 docker commit --change 'LABEL io.tapstate.benchmark.patched-commit=<commit>' <container> copybench/tapstate:<tag>
 ```
 
+`TAPSTATE_JAVA_OPTS` replaces the server's default `-XX:MaxRAMPercentage=65.0` of [`tapstate/install.sh`](tapstate/install.sh)
+as a whole, so a run that adds an option repeats the default to keep the same heap, and configurations are compared
+only with equal heap settings in `server.json`'s `javaToolOptions`. For example, a 1 s Hazelcast heartbeat (default
+5 s):
+
+```sh
+TAPSTATE_JAVA_OPTS="-XX:MaxRAMPercentage=65.0 -Dtapstate.hz.heartbeat-interval=1s" sh rig/run-on-cluster.sh <env-id> - b_medium_1
+```
+
 `SOURCE_TEMPLATE` picks the source document in `tapstate/pipeline/` (default `source.tap.yml`, Tapstate's defaults);
 [`source-batch.tap.yml`](tapstate/pipeline/source-batch.tap.yml) is the same source with `execution: {batch:
 {max_records: ${SOURCE_BATCH}}}`. The plan check then requires the source node's effective batch to equal
@@ -227,6 +236,9 @@ docker commit --change 'LABEL io.tapstate.benchmark.patched-commit=<commit>' <co
 ```sh
 SOURCE_TEMPLATE=source-batch.tap.yml SOURCE_BATCH=8192 sh rig/run-on-cluster.sh <env-id> - b_medium_1
 ```
+
+An image of another revision (a full build with `tapstate/build-image.sh <commit>`) runs with `TAPSTATE_REVISION` set
+to that commit, which `run-on-cluster.sh` then expects as the image's revision label.
 
 Every B run writes `server.json` into its run directory: `imageId`, `imageTag`, `baseRevision` (the revision
 label), `patchedCommit` (`null` without the label), `javaToolOptions` (as set in the running container) and

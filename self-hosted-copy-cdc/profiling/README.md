@@ -96,9 +96,9 @@ python3 profiling/serverstatus_delta.py store/probe/<label>/ss-store.jsonl <run 
 python3 profiling/store_profiler_table.py store/probe/<label>/profile.jsonl.gz <run dir>/summary.json
 ```
 
-## S4 profile (`s4-2026-12-27/`)
+## S4 profile and campaigns (`s4-2026-12-27/`)
 
-The scripts of the later Copy profiles (S4, the serial SRS append). The Bench Host ones
+The scripts of the later Copy profiles (S4, the serial SRS append) and of the stacked campaigns. The Bench Host ones
 source `lib.sh`: the lease id in `~/s4/env`, the harness copy in `~/s4/shc` (its commit in `~/s4/shc/COMMIT`, logged
 with every run) and progress lines in `~/copybench/results/s4-progress.log`. Each run's results land in
 `~/copybench/results/<env>---<label>/`: the run directory of `rig/run-on-cluster.sh` plus `nodes/<role>/probe/<label>/`.
@@ -122,6 +122,42 @@ with every run) and progress lines in `~/copybench/results/s4-progress.log`. Eac
 | Script | Builds |
 | --- | --- |
 | `build.sh TAG COMMIT SRC_TGZ` | `copybench/tapstate:TAG` on the runtime node: `BASE` (default the pinned base image) with `MODULE` (default `adapters/adapter-mongo-store`) recompiled from `SRC_TGZ` by `../patch-image-module.sh`, or only the classes in `SOURCES` by `../patch-image-classes.sh`; `LOAD=1` loads the base tarball first |
+| `build-full.sh COMMIT...` | `copybench/tapstate:<first 8 hex of COMMIT>` by `../../tapstate/build-image.sh` from a clone of the fork on the runtime node, checks the revision label and records COMMIT in `~/s4/revs/<tag>`, which `run.sh` passes as `TAPSTATE_REVISION` |
+
+### Campaigns
+
+`queue.sh LABEL:IMAGE_TAG...` runs `run.sh` per argument in turn. `final.sh ROUNDS` runs, per round, one B run per
+step of `STEPS` (`label-prefix:image[:hb][:o8] ...`) and one A run after them (`A_FIRST=1` before them, `A_RUNS=0`
+none), A through `run.sh` with an `a_` label so that both paths have the store and target probed; `FIRST` is the
+first round. It stops at the first failed run or when `~/s4/stop`
+exists. The step flags set the server and source configuration:
+
+| Flag | Server JVM options | Source document, batch |
+| --- | --- | --- |
+| none | `tapstate/install.sh`'s default (`-XX:MaxRAMPercentage=65.0`) | `source.tap.yml`, 1024 |
+| `hb` | `-XX:MaxRAMPercentage=65.0 -Dtapstate.hz.heartbeat-interval=1s` (1 s Hazelcast heartbeat, same heap) | as without it |
+| `o8` | as without it | `source-batch.tap.yml`, 8192 |
+
+### Change codes
+
+The scripts' comments and steps name the changes O1–O6 and O8 (no change was ever coded O7). The measured chain is
+the branch `stack-2026-12-28-v3` of the fork `DaladaLee/tapstate`, one commit per step; an image tagged with 8 hex
+digits is a full build of a step's commit (`build-full.sh`).
+
+| Code | Change | Commit on `stack-2026-12-28-v3` |
+| --- | --- | --- |
+| main | Tapstate `main` the chain starts from | `2d9555ecdd57c112c6e680d2280a653c00d40529` |
+| split | SRS log bounds split into a head and a tail document (tapstate/tapstate#2018) | `d79bdb09cca99e8e37913031136bb1e06c954cc4` |
+| O1 | new SRS events inserted directly instead of upserted | `781e565f3e71ed922dd0f7de3f8009f785e2c4bd` |
+| O2 | the hot ring read a run at a time instead of one record at a time | `0e55ffe823ba726d6b65fa42eb76ba50bcca63fb` |
+| O4 | a shared source whose capture permit is refused before the member is admitted retried soon | `382d816da7bc21c26bc6ce1ae62fd7ed1d51f044` |
+| O3 | the source reads the next CDC batch while the SRS writes the last one | `6ea6ccbe75552f88fd2899ed674d52d78b3bbc4e` |
+| O5 | 1 s Hazelcast heartbeat, a server option | step flag `hb` |
+| O8 | source execution batch 8192, a pipeline setting | step flag `o8` |
+
+The profiles of 12-25 to 12-27 ran earlier builds of these changes and two dropped attempts (O6a: larger deliveries
+and rings; O6b: a hand-off depth of 2). The image tags in their scripts and queue records name those builds, which
+are not listed here.
 
 ### Analyse
 
@@ -134,15 +170,18 @@ with every run) and progress lines in `~/copybench/results/s4-progress.log`. Eac
 | `wt_timeline.py RUN_DIR [STEP_S] [ROLE]` | `ss.jsonl`, `disk.txt`, `mongod-slow.log.gz` if present | per window over the replay (path A: over the direct writer's timer): checkpoints, MB reconciled, journal MB and syncs, disk writes, MB/s, ms per write and util, mean commit ms, `srs_events` update time; `ROLE` `target` reads the target's probe |
 | `perf_frames.py PERF_SCRIPT_GZ [ROOT_FRAME]` | `perf-script.txt.gz` | samples per command kind of the conn threads, then for stacks holding `ROOT_FRAME` (default the update command) the share per bucket (allocator, WiredTiger, oplog, index keys, pipeline parse, ...) and the top leaf frames |
 | `ab_table.py RUN_DIR...` | `summary.json`, `server.json`, `ss.jsonl` | per run: image, patched commit, B seconds, verify, srsOk, `srs_events` update and insert counts and store ms per 1,000 events, aborted transactions; median and min–max per image |
+| `final_table.py --order STEP,... RUN_DIR...` | the run directories, `quiet.json`, `plan.json`, `srs-evidence.json`, `phases.jsonl`, `sample-<role>.jsonl` | per B run: B split into startup (to the first SRS append) and replay, quiet wait; per A run: elapsed and preparation; per step of `--order` (label prefixes, base step first; a label matching no step, a step without runs, or a step whose runs differ in image, JVM options or source batch stops it): medians and min–max over the accepted runs, B / A and replay / A, Copy's share of the direct rate on the replay and the total rate, the rate change over the previous and the first step, the server's CPU-seconds; per run the checks (quiet at the timer among them), and the excluded runs, which no aggregate uses; per run and process (copybench, the server, the three mongod) over the timed phase: CPU p50 / mean / p95, CPU-seconds, peak RSS, VmHWM |
 
 `../s4-2026-12-26/commit_join.py` and `../s4-2026-12-26/q_timeline.py` read these runs as well.
 
 ### Example
 
 ```sh
-# Bench Host: one profiled run with the target probed
+# Bench Host: a full build, one profiled run with the target probed, then a campaign round
+sh profiling/s4-2026-12-27/build-full.sh <commit>
 TAPSTATE_JAVA_OPTS="-XX:MaxRAMPercentage=65.0 -Dtapstate.hz.heartbeat-interval=1s" PHASE_A=1 PROFILE_ALL=1 PROBE_TARGET=1 \
-  sh profiling/s4-2026-12-27/run.sh b_medium_w1 <image tag>
+  sh profiling/s4-2026-12-27/run.sh b_medium_w1 <first 8 hex of commit>
+A_FIRST=1 STEPS="fb:<base tag> fc:<candidate tag>:hb:o8" sh profiling/s4-2026-12-27/final.sh 1
 # anywhere, with the result directories copied back
 python3 -I profiling/s4-2026-12-27/s4_split.py <env>---b_medium_w1
 python3 -I profiling/wall_stages.py <env>---b_medium_w1/nodes/runtime/probe/b_medium_w1 <env>---b_medium_w1/b_medium_w1/summary.json
@@ -150,6 +189,7 @@ python3 -I profiling/s4-2026-12-26/q_timeline.py <env>---b_medium_w1
 python3 -I profiling/s4-2026-12-27/wt_timeline.py <env>---b_medium_w1 5
 python3 -I profiling/s4-2026-12-27/wt_timeline.py <env>---b_medium_w1 5 target
 python3 -I profiling/s4-2026-12-26/commit_join.py <env>---b_medium_w1
+python3 -I profiling/s4-2026-12-27/final_table.py --order fb,fc <env>---a_medium_fd1 <env>---b_medium_fb1 <env>---b_medium_fc1
 ```
 
 ## 12-28 profile of the final stack (`s4-2026-12-28/`)
