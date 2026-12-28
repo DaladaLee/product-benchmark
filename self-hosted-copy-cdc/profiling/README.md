@@ -192,6 +192,35 @@ python3 -I profiling/s4-2026-12-26/commit_join.py <env>---b_medium_w1
 python3 -I profiling/s4-2026-12-27/final_table.py <env>---a_medium_fd1 <env>---b_medium_fb1 <env>---b_medium_fc1
 ```
 
+## 12-28 profile of the final stack (`s4-2026-12-28/`)
+
+The analyses of the profiled run p1 (the final stack with a 1 s heartbeat and source batch 8192), as they ran; they
+read a `run.sh` result directory with `PHASE_A=1 PROFILE_ALL=1 PROBE_TARGET=1`. `grid.py` replaces an earlier
+one-off of the same 20 ms grid that was not kept.
+
+| Script | Input | Prints |
+| --- | --- | --- |
+| `grid.py JFR_TEXT RUN_DIR S4_THREAD WINDOWS` | `jfr print --stack-depth 64 --events profiler.WallClockSample` of `rt.sh`'s `prof.jfr`; the S4 thread's name (the busiest partition thread in `wall_stages.py`); 5 s window starts relative to the server start | per 20 ms slot in which S1, S3, the append thread and S4 all have samples: S4's state counts and busy share, what the other three do while S4 is busy or idle, and S4 idle by (append thread, S1); a name that matches no thread ends in a division by zero |
+| `batches.py RUN_DIR WINDOWS` | `profile.jsonl.gz` | SRS append batches (`srs_events` inserts) and events in the windows: events per batch, ms per batch, events/s |
+| `cap5.py RUN_DIR WT_STORE WT_TARGET` | `srs-timeline.jsonl`, the outputs of `wt_timeline.py RUN_DIR 5` and `wt_timeline.py RUN_DIR 5 target` | capture and target rate per 5 s with each node's disk MB/s and util, and the steady capture rate (store util < 30 %) |
+| `tail.py RUN_DIR` | `srs-timeline.jsonl` | start -> first append, replay, capture first -> end, tail (capture end -> target match), rates per 5 s |
+| `s5_reads.py RUN_DIR` | `profile.jsonl.gz` | `srs_events` read passes by query shape (limit 1: the append's existence check; limit 512 with an `_id` projection: trim; no limit: the replay reader S5): passes, documents per pass |
+| `offsets.py RUN_DIR` | `ss.jsonl` `top` | over the replay: consumer offset updates, `srs_events` queries and getmores |
+| `append_txns.py RUN_DIR` | `profile.jsonl.gz`, `mongod-slow.log.gz` | append transactions (with an `srs_events` insert): whether one starts before the previous commit ends, the gap and span, clients, sessions, write conflicts, the bounds documents they update |
+| `bounds.py RUN_DIR` | `profile.jsonl.gz` | `srs_log_bounds` updates in the replay per document (`_id` with the ring shortened), modified count |
+| `wt_sources.py RUN_DIR` | `ss.jsonl` | per 5 s: WiredTiger block, checkpoint, journal and cache bytes written, dirty bytes, eviction attempts, bytes reconciled |
+
+```sh
+R=<env>---b_medium_p1
+python3 -I profiling/s4-2026-12-27/wt_timeline.py $R 5 > wt.txt
+python3 -I profiling/s4-2026-12-27/wt_timeline.py $R 5 target > wtt.txt
+python3 -I profiling/s4-2026-12-28/cap5.py $R wt.txt wtt.txt
+python3 -I profiling/s4-2026-12-28/batches.py $R 15,20,25,30,35,55,60
+python3 -I profiling/s4-2026-12-28/append_txns.py $R
+jfr print --stack-depth 64 --events profiler.WallClockSample $R/nodes/runtime/probe/b_medium_p1/prof.jfr > p1.txt
+python3 -I profiling/s4-2026-12-28/grid.py p1.txt $R <S4 thread name> 15,20,25,30,35,55,60
+```
+
 ## 12-26 profile (`s4-2026-12-26/`)
 
 The scripts of the 12-26 profile (Medium B on the `-split` image, runs q1–q3), as they ran. On the Bench Host they
