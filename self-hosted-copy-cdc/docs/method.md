@@ -25,8 +25,9 @@ trace's SHA-256 (`traceSha256`) to prove it.
 Every run starts from a clean cluster: each MongoDB node's data directory is wiped and its replica set re-initialized,
 Tapstate is reinstalled, and the OS page cache is dropped. Each node's reset check is saved with the run.
 
-**A, direct write.** Load the initial documents into the target. `copybench direct` builds every request in memory,
-has each worker ping the shared client pool, then replays the backlog to the target. Only the replay is timed.
+**A, direct write.** Load the initial documents into the target and wait until the database nodes are quiet
+([Quiet start](#quiet-start)). `copybench direct` builds every request in memory, has each worker ping the shared
+client pool, then replays the backlog to the target. Only the replay is timed.
 
 **B, Copy with SRS.**
 
@@ -49,10 +50,38 @@ has each worker ping the shared client pool, then replays the backlog to the tar
    are read before and after the prewrite; any ring that changed makes the run invalid. After the replay, the rings
    must have grown by exactly the backlog size: anything else means a second capture or snapshot-phase events
    replayed inside the timer, and the run is invalid.
-5. Start the server, wait until it is ready, and resume the same pipeline; a server restart alone does not resume
+5. Wait until the database nodes are quiet ([Quiet start](#quiet-start)). Start the server, wait until it is ready,
+   and resume the same pipeline; a server restart alone does not resume
    it, because its stored desired state is still STOPPED. The time from the server start to the last write
    reaching the target is measured, so server startup, the SRS capture of the backlog and the replay all lie
    inside it.
+
+## Quiet start
+
+Both timers wait for the same idle database nodes. Without this, A's timer ran while the target was still writing
+back the initial load it had just received (a WiredTiger checkpoint and the OS page cache), which slowed A and
+understated the gap.
+
+Right before each timer the run script calls `quiet_point` (`rig/lib.sh`), which leaves a request file on the
+runtime. `rig/run-on-cluster.sh` sees it in its poll (every `JOB_POLL_S`, 10 s), runs [`rig/wait-quiet.sh`](../rig/wait-quiet.sh) on the
+source, store and target in turn, then once more on all three with `QUIET_S=3` as the confirmation, and hands the
+verdicts back as the run's `quiet.json`. A node is quiet after `QUIET_S` (default 5) seconds in a row with no
+checkpoint running, WiredTiger dirty cache below 64 MB, disk writes below 5 MB/s at util below 10 %, and the kernel's
+`Dirty` + `Writeback` below 64 MB; each reading is O(1) (one `serverStatus`, `/proc/diskstats`, `/proc/meminfo`).
+Each of the six waits gives up after `QUIET_TIMEOUT_S` (default 300 s) with `"quiet": false`, so the whole wait takes
+at most about six times that (30 minutes); `quiet_point` waits that long plus one poll and 10 s per wait for the ssh
+hop, so a slow wait never fails the run. If a confirming verdict is `"quiet": false`, the timer starts anyway,
+`run-on-cluster.sh` logs the run as NOT QUIET; a node that gives no verdict at all fails the run. `JOB_TIMEOUT_S` counts the quiet
+waits as well. Without `run-on-cluster.sh`, set `QUIET_WAIT=0` to skip the wait.
+
+`quiet.json` holds `waitMs` (from the first node's wait to the confirmation), `first` (each node's first verdict) and
+`atTimer` (the confirming verdicts). Each verdict is the last line of `wait-quiet.sh`, for example:
+
+```json
+{"role": "target", "quiet": true, "waitMs": 7142, "endEpochMs": 1798465411597, "checkpointProgressState": 0, "wtDirtyMB": 0.6, "diskWriteMBps": 0.0, "diskUtilPct": 0, "osDirtyWritebackMB": 5.5}
+```
+
+The wait is untimed on both paths.
 
 ## Timing
 

@@ -217,6 +217,8 @@ EOF
 [ "$(srs_evidence)" = UNCHANGED ] || { echo "run-copy: invalid run, an SRS ring advanced during the prewrite, see $RUN/srs-evidence.json" >&2; exit 1; }
 [ "$SRS_SERVER_DOWN" != '{}' ] || { echo "run-copy: the store holds no SRS ring, see $RUN/srs-evidence.json" >&2; exit 1; }
 
+# The server starts once every database node is as idle as before path A's timer (rig/wait-quiet.sh).
+quiet_point "$RUN"
 # Target-side write counters (rig/lib.sh); PROFILE=1 also profiles the target db.
 BEFORE=$(mongo "$TARGET_URI" "$COUNTERS")
 [ "$PROFILE" != 1 ] || mongo "$TARGET_URI" "const d = db.getSiblingDB('$TGT_DB'); d.setProfilingLevel(0); d.system.profile.drop();

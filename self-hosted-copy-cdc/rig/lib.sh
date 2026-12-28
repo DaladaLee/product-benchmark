@@ -20,6 +20,23 @@ COUNTERS='const s = db.adminCommand({serverStatus: 1});
   const d = {}; for (const k of Object.keys(s.metrics.document)) d[k] = Number(s.metrics.document[k]);
   return {opcounters: o, commands: c, documents: d};'
 
+# quiet_point RUN: right before a run's timer, ask rig/run-on-cluster.sh (which polls the runtime) to wait until the
+# source, store and target are quiet (rig/wait-quiet.sh on each node), and wait for its answer: RUN/quiet.json, one
+# verdict per node as read right before the timer. Without run-on-cluster (QUIET_WAIT=0) nothing waits. It gives up
+# only after the longest answer run-on-cluster.sh can take: one poll interval plus six wait-quiet.sh calls of up to
+# QUIET_TIMEOUT_S each, with 10 s per call for the ssh hop and the last reading (rig/params.env).
+quiet_point() {
+  [ "${QUIET_WAIT:-1}" = 1 ] || return 0
+  rm -f "$1.quiet-ok"; : > "$1.quiet-request"
+  limit=$((6 * (QUIET_TIMEOUT_S + 10) + JOB_POLL_S)) i=0
+  until [ -e "$1.quiet-ok" ]; do
+    i=$((i + 1)); [ "$i" -le "$limit" ] || { echo "${0##*/}: no quiet verdict after $limit s" >&2; return 1; }
+    sleep 1
+  done
+  mv "$1.quiet-ok" "$1/quiet.json"; rm -f "$1.quiet-request"
+  echo "${0##*/}: quiet $(tr -d '\n' < "$1/quiet.json")"
+}
+
 # write_phases RUN PHASE...: RUN/phases.jsonl with each PHASE's interval from copybench's RUN/PHASE.json.
 write_phases() {
   python3 - "$@" <<'PYEOF'
