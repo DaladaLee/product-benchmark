@@ -138,6 +138,25 @@ exists. The step flags set the server and source configuration:
 | `hb` | `-XX:MaxRAMPercentage=65.0 -Dtapstate.hz.heartbeat-interval=1s` (1 s Hazelcast heartbeat, same heap) | as without it |
 | `o8` | as without it | `source-batch.tap.yml`, 8192 |
 
+`queues/` holds the Bench Host wrappers that ran these one after another. They are records: each is kept as it ran
+(process ids and paths of that day included, header comments aside), so they are read, not rerun. Wrappers that were
+cancelled before they started a run are not kept, except `abc-campaign2.sh`.
+
+| Script | Runs |
+| --- | --- |
+| `arun.sh LABEL...` | path A runs (fd1–fd3 of the first stacked campaign) |
+| `q2.sh LABEL:IMAGE_TAG...` | `queue.sh` with the arguments once the running `queue.sh` has ended |
+| `after.sh "COMMANDS"` | the commands once no S4 run, queue or wrapper is running |
+| `w2.sh`, `w4.sh` | profiled runs w2 and w4 |
+| `stack-round1.sh`, `stack-round1-o3.sh`, `stack-rounds23.sh` | the stacked campaign on main: round 1 after fm1, the O3 image build and its round-1 run f31, rounds 2–3 |
+| `w5b.sh` | profiled run w5, then A run wa5 with the store and target probed |
+| `q1.sh` | quiet-aligned A fdq1 and B fq31 |
+| `o6a.sh`, `o6b.sh`, `w6.sh` | builds and runs o6a1 (stopped during its load) and o6b1, both changes dropped; profiled run w6 |
+| `abc-round1.sh` | A fd1, B fb1 (main), C fc1 (O3 with `hb` and `o8`) |
+| `abc-campaign.sh` | the full A / B / C campaign after `abc-round1.sh`: builds the four missing step images, round 1's other steps (fs1 to f31), then rounds 2–3 of all nine groups with A first |
+| `abc-campaign2.sh` | nothing: cancelled before it started a run; it would have taken over rounds 2–3 with probed A runs |
+| `abc-profile.sh` | `target-top.sh` after fc1, profiled run p1, two idle target snapshots 360 s apart |
+
 ### Change codes
 
 The scripts' comments and steps name the changes O1–O6 and O8 (no change was ever coded O7). The measured chain is
