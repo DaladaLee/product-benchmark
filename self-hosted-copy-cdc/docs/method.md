@@ -61,7 +61,7 @@ client pool, then replays the backlog to the target. Only the replay is timed.
 
 ## Quiet start
 
-Both timers start from the same idle database nodes. Without this, A's timer ran while the target was still writing
+Both timers wait for the same idle database nodes. Without this, A's timer ran while the target was still writing
 back the initial load it had just received (a WiredTiger checkpoint and the OS page cache), which slowed A and
 understated the gap.
 
@@ -71,7 +71,9 @@ source, store and target in turn, then once more on all three with `QUIET_S=3` a
 verdicts back as the run's `quiet.json`. A node is quiet after `QUIET_S` (default 5) seconds in a row with no
 checkpoint running, WiredTiger dirty cache below 64 MB, disk writes below 5 MB/s at util below 10 %, and the kernel's
 `Dirty` + `Writeback` below 64 MB; each reading is O(1) (one `serverStatus`, `/proc/diskstats`, `/proc/meminfo`), and
-the wait gives up after 300 s with `"quiet": false`. Without `run-on-cluster.sh`, set `QUIET_WAIT=0` to skip it.
+a node's wait gives up after 300 s with `"quiet": false`. The timer then starts anyway, `run-on-cluster.sh` logs the
+run as NOT QUIET, and `profiling/s4-2026-12-27/final_table.py` fails its acceptance and leaves it out of every median;
+a node that gives no verdict at all fails the run. Without `run-on-cluster.sh`, set `QUIET_WAIT=0` to skip the wait.
 
 `quiet.json` holds `waitMs` (from the first node's wait to the confirmation), `first` (each node's first verdict) and
 `atTimer` (the confirming verdicts). Each verdict is the last line of `wait-quiet.sh`, for example:
@@ -80,8 +82,7 @@ the wait gives up after 300 s with `"quiet": false`. Without `run-on-cluster.sh`
 {"role": "target", "quiet": true, "waitMs": 7142, "endEpochMs": 1798465411597, "checkpointProgressState": 0, "wtDirtyMB": 0.6, "diskWriteMBps": 0.0, "diskUtilPct": 0, "osDirtyWritebackMB": 5.5}
 ```
 
-The wait is untimed on both paths; `profiling/s4-2026-12-27/final_table.py` prints it per run and marks a run whose
-nodes were not all quiet at the timer.
+The wait is untimed on both paths; `final_table.py` prints it per run.
 
 ## Timing
 
