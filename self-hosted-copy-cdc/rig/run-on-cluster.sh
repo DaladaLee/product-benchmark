@@ -142,31 +142,41 @@ reset_all() {
 # quiet LABEL: answer the run's quiet_point (rig/lib.sh): wait on each database node until it is quiet, then confirm
 # all three again (QUIET_S=3) and hand the runtime the run's quiet.json: the whole wait in ms (from the first node's
 # wait to the confirmation), each node's first verdict and its confirming readings, taken right before the timer.
+# A node that gives up (quiet false after wait-quiet.sh's TIMEOUT_S) does not hold the timer back; the run goes on,
+# its quiet.json says so and profiling/s4-2026-12-27/final_table.py fails its acceptance. A node without a verdict
+# fails the run.
 quiet() {
   q0=$(date +%s%3N)
   for r in source store target; do echo "sh ~/self-hosted-copy-cdc/rig/wait-quiet.sh $r" | on "$r" | tail -n 1 > "$TMP/w-$r"; done
   for r in source store target; do echo "QUIET_S=3 sh ~/self-hosted-copy-cdc/rig/wait-quiet.sh $r" | on "$r" | tail -n 1 > "$TMP/q-$r"; done
   q1=$(date +%s%3N)
+  for f in w-source w-store w-target q-source q-store q-target; do
+    grep -q '^{"role"' "$TMP/$f" || { log "$1 FAIL no quiet verdict ($f), see ssh.err"; return 1; }
+  done
   { echo "cat > ~/copybench/runs/$1.quiet-ok.tmp <<'QEOF'"; echo "{\"waitMs\": $((q1 - q0)), \"first\": ["
     sed -n 1p "$TMP/w-source"; echo ","; sed -n 1p "$TMP/w-store"; echo ","; sed -n 1p "$TMP/w-target"; echo "], \"atTimer\": ["
     sed -n 1p "$TMP/q-source"; echo ","; sed -n 1p "$TMP/q-store"; echo ","; sed -n 1p "$TMP/q-target"; echo "]}"; echo QEOF
     echo "mv ~/copybench/runs/$1.quiet-ok.tmp ~/copybench/runs/$1.quiet-ok"; } | on runtime
-  log "$1 quiet after $((q1 - q0)) ms: $(cat "$TMP/q-source" "$TMP/q-store" "$TMP/q-target" | tr -d '\n')"
+  if grep -q '"quiet": false' "$TMP/q-source" "$TMP/q-store" "$TMP/q-target"; then
+    log "$1 NOT QUIET at the timer after $((q1 - q0)) ms, the run will fail acceptance: $(cat "$TMP/q-source" "$TMP/q-store" "$TMP/q-target" | tr -d '\n')"
+  else
+    log "$1 quiet after $((q1 - q0)) ms: $(cat "$TMP/q-source" "$TMP/q-store" "$TMP/q-target" | tr -d '\n')"
+  fi
 }
 
 # run_job LABEL SCRIPT: start rig/SCRIPT LABEL detached on the runtime, then poll its exit code, answering its quiet
-# point when it asks.
+# point when it asks. JOB_TIMEOUT_S counts wall-clock time since the start, the quiet waits included.
 run_job() {
   on runtime <<EOF
 cd ~/self-hosted-copy-cdc; . ~/copybench/env.sh; rm -f ~/copybench/runs/$1.rc
 setsid nohup sh -c 'sh rig/$2 $1; echo \$? > ~/copybench/runs/$1.rc' > ~/copybench/runs/$1.log 2>&1 < /dev/null &
 EOF
   log "$1 started ($2)"
-  t=0
+  t0=$(date +%s)
   while :; do
-    sleep 10; t=$((t + 10))
+    sleep 10; t=$(($(date +%s) - t0))
     rc=$(echo "cat ~/copybench/runs/$1.rc 2>/dev/null || true; [ ! -e ~/copybench/runs/$1.quiet-request ] || [ -e ~/copybench/runs/$1.quiet-ok ] || echo QUIET" | on runtime)
-    case $rc in *QUIET*) quiet "$1"; continue ;; esac
+    case $rc in *QUIET*) quiet "$1" || return 1; continue ;; esac
     [ -z "$rc" ] || break
     [ "$t" -lt "$JOB_TIMEOUT_S" ] || { log "$1 FAIL timed out after $t s"; return 1; }
   done

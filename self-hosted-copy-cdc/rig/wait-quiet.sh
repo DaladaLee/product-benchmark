@@ -12,7 +12,12 @@ set -e
 ROLE=$1
 QUIET_S=${QUIET_S:-5} WT_DIRTY_MB=${WT_DIRTY_MB:-64} DISK_MBPS=${DISK_MBPS:-5} DISK_UTIL=${DISK_UTIL:-10}
 OS_DIRTY_MB=${OS_DIRTY_MB:-64} TIMEOUT_S=${TIMEOUT_S:-300}
-DEV=$(lsblk -no PKNAME "$(findmnt -no SOURCE -T /var/lib/bench-mongo)")
+# The data disk: a partition's parent disk, or the device itself for a filesystem on a whole disk.
+SRC=$(findmnt -no SOURCE -T /var/lib/bench-mongo)
+DEV=$(lsblk -no PKNAME "$SRC" | head -n 1)
+[ -n "$DEV" ] || DEV=$(lsblk -dno KNAME "$SRC")
+awk -v d="$DEV" '$3 == d { f = 1 } END { exit !f }' /proc/diskstats \
+  || { echo "wait-quiet.sh: no /proc/diskstats line for the data disk '$DEV' of $SRC" >&2; exit 1; }
 disk() { awk -v d="$DEV" '$3 == d { print $10, $13 }' /proc/diskstats; }
 osdirty() { awk '/^(Dirty|Writeback):/ { s += $2 } END { printf "%.1f", s / 1024 }' /proc/meminfo; }
 wt() {
