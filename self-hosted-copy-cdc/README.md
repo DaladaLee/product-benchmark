@@ -44,7 +44,10 @@ serve:
 Everything else is harness: data generation, load / prewrite / verify, deployment, reset, sampling and results.
 
 **Aligned between A and B:** write form (`$set` of the full document as an upsert on `_id`, ordered bulk writes);
-writer parallelism 4; batch ceiling 1024 ops; `w: majority, j: true`. `run-copy.sh` asserts Copy's resolved
+writer parallelism 4; batch ceiling 1024 ops; `w: majority, j: true`; before both timers the harness waits for the
+source, store and target to go quiet (each node first, then all three again as confirmation, each wait up to
+300 s, so up to about 30 minutes in all), and a run whose nodes were not quiet at the timer fails before
+it starts ([docs/method.md](docs/method.md#quiet-start)). `run-copy.sh` asserts Copy's resolved
 parallelism and batch equal these values.
 **Deliberately not aligned:** how full Copy's batches actually get. A always sends full 1024-op batches; how many
 operations Copy puts into each target command is part of Copy's efficiency and therefore part of the measured gap.
@@ -58,7 +61,7 @@ node it acts on, and every node writes its measurements to a local file.
 | --- | --- |
 | Bench Host | `rig/run-on-cluster.sh`: ships scripts, triggers each step, pulls results |
 | runtime | `rig/run-direct.sh` (A), `rig/run-copy.sh` (B), the Tapstate server, `copybench` |
-| source, store, target | one MongoDB each; `rig/reset-db-node.sh` |
+| source, store, target | one MongoDB each; `rig/reset-db-node.sh`; `rig/wait-quiet.sh` before each timer |
 | all four nodes | `rig/host-facts.sh`: hardware and environment, once per pair; `rig/sample-node-start.sh`: CPU and memory once per second into a local file |
 
 ### Campaign (Bench Host)
@@ -79,6 +82,7 @@ sequenceDiagram
   BH->>RT: sample-node-start.sh
   BH->>DB: sample-node-start.sh
   BH->>RT: run-direct.sh (A), then poll its exit code every 10 s
+  Note over BH,DB: when the run asks at its quiet point: wait-quiet.sh on each DB node, then quiet.json to the runtime
   BH->>DB: reset again
   BH->>RT: reset-runtime.sh install (fresh Tapstate)
   BH->>RT: run-copy.sh (B), then poll its exit code every 10 s
@@ -97,6 +101,7 @@ sequenceDiagram
   participant T as target mongod
   S->>C: load
   C->>T: insert initial documents
+  Note over S,T: quiet point: wait until source, store and target are quiet (quiet.json)
   S->>T: read write counters (before)
   S->>C: direct
   C->>C: build every write model; the 4 workers share one client pool and each pings it
@@ -133,6 +138,7 @@ sequenceDiagram
   S->>C: prewrite
   C->>SRC: backlog of inserts and partial $set updates
   S->>ST: read SRS ring bounds again, any change fails the run
+  Note over S,T: quiet point: wait until source, store and target are quiet (quiet.json)
   S->>T: read write counters (before)
   S->>C: await-writes (background)
   C->>T: serverStatus: update counter baseline
@@ -224,6 +230,10 @@ Every run directory also gets `env.json`, written by `run-on-cluster.sh` before 
 an EBS NVMe device's serial is its volume id without the hyphen, `vol0abc…` for `vol-0abc…`) and `dataFilesystem` (`findmnt` of `/var/lib/bench-mongo` on a DB
 node, `/var/lib/docker` on the runtime). EBS IOPS and throughput are not visible from inside an instance; look them
 up by volume id. A probe that fails records `null` and does not stop the run.
+
+Every run directory also gets `quiet.json` ([docs/method.md](docs/method.md#quiet-start)), and an A run's
+`summary.json` records `direct.preparationSeconds`: from the `copybench direct` launch to its timer start (JVM start,
+building the trace and every request, connection warm-up), untimed.
 
 ## Status
 
