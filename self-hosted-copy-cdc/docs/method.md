@@ -39,7 +39,10 @@ client pool, then replays the backlog to the target. Only the replay is timed.
    overlap. The pipeline writes some of these repeats and skips others, so the target's counters cannot tell when
    they are done. The pipeline has its state once the target holds every initial document and the pipeline has
    read every event captured so far: its SRS read position (`srs_consumer_offsets` in the store) equals the ring's
-   largest sequence, with the ring and the target's update count no longer changing.
+   largest sequence, with the ring and the target's update count no longer changing. Then the resolved plan
+   (`GET /api/pipelines/<id>/status`, saved as `plan.json`) must hold exactly two nodes, the source `src_<label>` and
+   the sink `serve.output`, each with the effective parallelism and batch of `rig/params.env`; anything else fails
+   the run. A setting in a pipeline document does not prove what the server runs with, the plan does.
 3. Stop the pipeline and keep that state, then stop the whole Tapstate server (`docker stop`). Tapstate is measured
    as one pipeline including SRS, so nothing of it may run while the backlog is written. Stopping the pipeline alone
    is not enough: at revision 1b8c0e08 the source connection keeps its own SRS capture (a `mode: cdc` source with SRS on by
@@ -102,4 +105,11 @@ the timer, and it fails the run on any mismatch. That check compares document co
 documents field by field.
 
 The counter covers the whole target mongod, so nothing else may update the target during a run. A replayed op that is
-counted twice would end the timer early; only the full check would catch it.
+counted twice would end the timer early; only the full check would catch it. mongod itself also writes: every
+`logicalSessionRefreshMillis` (300 s by default) its logical session refresh updates and removes
+`config.system.sessions` entries, which the counter includes, so a refresh inside the timer can end it up to about a
+hundred statements (well under 0.1 s) early. The write counters read right before and after the replay
+(`target-writes.json` for B, `opcounters.json` for A) therefore also hold `namespace`, the `top` command's counts of
+the benchmark collection alone, the statements the replay itself sent.
+Open follow-up: the timer end itself (`copybench await-writes`) still polls the server-wide counter; counting the
+benchmark collection there as well would remove the early end.

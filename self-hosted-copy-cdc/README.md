@@ -47,8 +47,9 @@ Everything else is harness: data generation, load / prewrite / verify, deploymen
 writer parallelism 4; batch ceiling 1024 ops; `w: majority, j: true`; before both timers the harness waits for the
 source, store and target to go quiet (each node first, then all three again as confirmation, each wait up to
 300 s, so up to about 30 minutes in all), and a run whose nodes were not quiet at the timer is logged as NOT
-QUIET ([docs/method.md](docs/method.md#quiet-start)). `run-copy.sh` asserts Copy's resolved
-parallelism and batch equal these values.
+QUIET ([docs/method.md](docs/method.md#quiet-start)). `run-copy.sh` checks Copy's resolved plan: exactly
+the source node with parallelism 1 and batch `SOURCE_BATCH` (1024 by default) and the sink `serve.output` with 4 and
+1024.
 **Deliberately not aligned:** how full Copy's batches actually get. A always sends full 1024-op batches; how many
 operations Copy puts into each target command is part of Copy's efficiency and therefore part of the measured gap.
 
@@ -131,7 +132,7 @@ sequenceDiagram
   TS->>T: snapshot initial documents
   S->>T: poll until estimatedDocumentCount = initial
   S->>ST: poll until the pipeline's SRS read position reaches the ring's end (capture overlap with the snapshot read)
-  S->>TS: read the resolved plan, assert parallelism and batch
+  S->>TS: read the resolved plan, assert each node's parallelism and batch
   S->>TS: stop the pipeline, keeping state
   S->>TS: docker stop (whole server, SRS capture included)
   S->>ST: read SRS ring bounds (server down)
@@ -216,6 +217,15 @@ when committing a container that holds the patched server:
 
 ```sh
 docker commit --change 'LABEL io.tapstate.benchmark.patched-commit=<commit>' <container> copybench/tapstate:<tag>
+```
+
+`TAPSTATE_JAVA_OPTS` replaces the server's default `-XX:MaxRAMPercentage=65.0` of [`tapstate/install.sh`](tapstate/install.sh)
+as a whole, so a run that adds an option repeats the default to keep the same heap, and configurations are compared
+only with equal heap settings in `server.json`'s `javaToolOptions`. For example, a 1 s Hazelcast heartbeat (default
+5 s):
+
+```sh
+TAPSTATE_JAVA_OPTS="-XX:MaxRAMPercentage=65.0 -Dtapstate.hz.heartbeat-interval=1s" sh rig/run-on-cluster.sh <env-id> - b_medium_1
 ```
 
 Every B run writes `server.json` into its run directory: `imageId`, `imageTag`, `baseRevision` (the revision

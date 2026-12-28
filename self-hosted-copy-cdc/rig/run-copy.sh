@@ -167,22 +167,18 @@ echo "run-copy: snapshot phase drained, the pipeline read the $DRAIN_EVENTS SRS 
 
 # Parallelism assertion, before the timer: GET /api/pipelines/<id>/status carries plan.nodes[] with each node's
 # effective parallelism and batch.maxRecords (PipelineObservationApiTest at 1b8c0e08). The run's plan is fixed
-# by the same pipeline config the resume runs on. Sink nodes are named serve.<...>; the other node is the source.
-# Anything but a plan whose every node matches params.env fails the run.
+# by the same pipeline config the resume runs on. The plan must hold exactly the source node src_<label> and the
+# sink node serve.output, each with the effective parallelism and batch of params.env; anything else fails the run.
 api GET "/api/pipelines/$PIPE/status" > "$RUN/plan.json"
-python3 - "$RUN/plan.json" "$SINK_PARALLELISM" "$SINK_BATCH" "$SOURCE_PARALLELISM" <<'EOF' || {
+python3 - "$RUN/plan.json" "$SRC_ID" "$SOURCE_PARALLELISM" "$SOURCE_BATCH" "$SINK_PARALLELISM" "$SINK_BATCH" <<'EOF' || {
 import json, sys
 plan = json.load(open(sys.argv[1])).get("plan")
-sp, sb, src = (int(v) for v in sys.argv[2:5])
+src_id, src, srcb, sp, sb = sys.argv[2], *(int(v) for v in sys.argv[3:7])
 if not plan or not plan.get("nodes"):
     sys.exit("status carries no plan.nodes")
-bad = []
-for n in plan["nodes"]:
-    eff, batch = n.get("effective"), (n.get("batch") or {}).get("maxRecords")
-    if n["node"].startswith("serve."):
-        if eff != sp or batch != sb: bad.append(f"{n['node']}: effective={eff} batch={batch}, want {sp}/{sb}")
-    elif eff != src: bad.append(f"{n['node']}: effective={eff}, want {src}")
-if bad: sys.exit("mismatch: " + "; ".join(bad))
+got = {n["node"]: [n.get("effective"), (n.get("batch") or {}).get("maxRecords")] for n in plan["nodes"]}
+want = {src_id: [src, srcb], "serve.output": [sp, sb]}
+if got != want: sys.exit(f"mismatch: node -> [effective, batch] {got}, want {want}")
 EOF
   echo "run-copy: parallelism not verified, see $RUN/plan.json" >&2; exit 1; }
 echo "run-copy: parallelism verified (see $RUN/plan.json)"
@@ -220,7 +216,7 @@ EOF
 # The server starts once every database node is as idle as before path A's timer (rig/wait-quiet.sh).
 quiet_point "$RUN"
 # Target-side write counters (rig/lib.sh); PROFILE=1 also profiles the target db.
-BEFORE=$(mongo "$TARGET_URI" "$COUNTERS")
+BEFORE=$(mongo "$TARGET_URI" "$(counters "$TGT_DB.$COLL")")
 [ "$PROFILE" != 1 ] || mongo "$TARGET_URI" "const d = db.getSiblingDB('$TGT_DB'); d.setProfilingLevel(0); d.system.profile.drop();
   d.createCollection('system.profile', {capped: true, size: 1024 * 1024 * 1024}); return d.setProfilingLevel(2).ok;" > /dev/null
 
@@ -257,7 +253,7 @@ AWAIT_RC=0
 wait "$AWAIT_PID" || AWAIT_RC=$?
 [ "$AWAIT_RC" = 0 ] || { echo "run-copy: await-writes failed (exit $AWAIT_RC), see $RUN/await-writes.json" >&2; exit 1; }
 MATCH_MS=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["firstMatchEpochMs"])' "$RUN/await-writes.json")
-AFTER=$(mongo "$TARGET_URI" "$COUNTERS")
+AFTER=$(mongo "$TARGET_URI" "$(counters "$TGT_DB.$COLL")")
 SRS_AFTER_REPLAY=$(srs_bounds)
 RC=0
 copybench verify "$TGT_URI" "$TGT_DB" verify.json || RC=$?
@@ -300,7 +296,8 @@ cat > "$RUN/summary.json" <<EOF
  "readyToResumeMs": $((RESUME_MS - READY_MS)), "resumeToMatchMs": $((MATCH_MS - RESUME_MS)),
  "timerEnd": "await-writes.json firstMatchEpochMs", "awaitWrites": $(cat "$RUN/await-writes.json"),
  "verify": "$VERIFY", "verifyNote": $COUNTER_NOTE, "srsOk": $SRS_OK, "srsEvidence": "srs-evidence.json",
- "parallelism": {"status": "verified", "sink": $SINK_PARALLELISM, "sinkBatch": $SINK_BATCH, "source": $SOURCE_PARALLELISM},
+ "parallelism": {"status": "verified", "sink": $SINK_PARALLELISM, "sinkBatch": $SINK_BATCH, "source": $SOURCE_PARALLELISM,
+   "sourceBatch": $SOURCE_BATCH},
  "targetWrites": $(cat "$RUN/target-writes.json")}
 EOF
 cat "$RUN/summary.json"
