@@ -1,6 +1,7 @@
 #!/bin/sh
 # final.sh ROUNDS: on the Bench Host. The final stacked campaign on the lease in ~/s4/env: each round runs Medium B
-# once per step image in stack order (O1, +O2, +O3, +O4, then +O4 with a 1 s Hazelcast heartbeat), each with the
+# once per step image in stack order (O1, +O2, +O3, +O4, then +O4 with a 1 s Hazelcast heartbeat, which keeps the
+# server's default heap setting of tapstate/install.sh because TAPSTATE_JAVA_OPTS replaces it), each with the
 # target probed as well (PROBE_TARGET=1), then one direct-writer A run (skipped with A_RUNS=0); every run is fully reset
 # by rig/run-on-cluster.sh. STEPS overrides the steps (label-prefix:image[:hb] ...). Stops at the first failed run, or
 # when ~/s4/stop exists. FIRST (default 1) is the first round, so later rounds can follow a checked first one.
@@ -14,7 +15,7 @@ for r in $(seq "${FIRST:-1}" "$1"); do
     [ ! -e ~/s4/stop ] || { log "final stopped"; exit 0; }
     L=b_medium_${x%%:*}$r; rest=${x#*:}; IMG=${rest%%:*}
     if [ "$rest" != "$IMG" ]; then
-      TAPSTATE_JAVA_OPTS=-Dtapstate.hz.heartbeat-interval=1s PROBE_TARGET=1 sh "$D/run.sh" "$L" "$IMG"
+      TAPSTATE_JAVA_OPTS="-XX:MaxRAMPercentage=65.0 -Dtapstate.hz.heartbeat-interval=1s" PROBE_TARGET=1 sh "$D/run.sh" "$L" "$IMG"
     else
       PROBE_TARGET=1 sh "$D/run.sh" "$L" "$IMG"
     fi
