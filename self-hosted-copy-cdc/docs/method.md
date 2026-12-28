@@ -109,3 +109,5 @@ counted twice would end the timer early; only the full check would catch it. mon
 hundred statements (well under 0.1 s) early. The write counters read right before and after the replay
 (`target-writes.json` for B, `opcounters.json` for A) therefore also hold `namespace`, the `top` command's counts of
 the benchmark collection alone; a run's statement count is checked against that (`profiling/s4-2026-12-27/final_table.py`).
+Open follow-up: the timer end itself (`copybench await-writes`) still polls the server-wide counter; counting the
+benchmark collection there as well would remove the early end.

@@ -147,7 +147,7 @@ exists. The step flags set the server and source configuration:
 
 `queues/` holds the Bench Host wrappers that ran these one after another. They are records: each is kept as it ran
 (process ids and paths of that day included, header comments aside), so they are read, not rerun. Wrappers that were
-cancelled before they started a run are not kept.
+cancelled before they started a run are not kept, except `abc-campaign2.sh`.
 
 | Script | Runs |
 | --- | --- |
@@ -160,6 +160,8 @@ cancelled before they started a run are not kept.
 | `q1.sh` | quiet-aligned A fdq1 and B fq31 |
 | `o6a.sh`, `o6b.sh`, `w6.sh` | builds and runs o6a1 and o6b1, profiled run w6 |
 | `abc-round1.sh` | A fd1, B fb1 (`2d9555ec`), C fc1 (`9a0e9e78:hb:o8`) |
+| `abc-campaign.sh` | the full A / B / C campaign after `abc-round1.sh`: builds the four missing step images, round 1's other steps (fs1 to f31), then rounds 2–3 of all nine groups with A first |
+| `abc-campaign2.sh` | nothing: cancelled before it started a run; it would have taken over rounds 2–3 with probed A runs |
 | `abc-profile.sh` | `target-top.sh` after fc1, profiled run p1, two idle target snapshots 360 s apart |
 
 ### Codes and image tags
