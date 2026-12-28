@@ -15,7 +15,7 @@
 # reset-<role>.json, env.json (README, Running), sample-<role>.jsonl and sample-summary.txt, nodes/<role>/ (everything pulled from each node). Exits non-zero on the
 # first failed step; a run whose reset verification failed is never started.
 # Environment: SIZE (small, medium or large, default small; rig/params.env maps it to INITIAL / BACKLOG on the runtime);
-#   COPYBENCH_JAVA_OPTS (passed to the runtime when set); RESULTS; ARTIFACTS (default ~/copybench/artifacts, holds TAPSTATE_TARBALL of rig/pins.env and
+#   COPYBENCH_JAVA_OPTS, SOURCE_TEMPLATE and SOURCE_BATCH (rig/params.env; passed to the runtime when set); RESULTS; ARTIFACTS (default ~/copybench/artifacts, holds TAPSTATE_TARBALL of rig/pins.env and
 #   mongodb-connector.jar for a runtime that lacks them); JOB_TIMEOUT_S per run (default per SIZE, rig/params.env);
 #   TAPSTATE_IMAGE (default in rig/pins.env) and TAPSTATE_JAVA_OPTS (the server's JAVA_TOOL_OPTIONS) for experiments;
 #   rig/run-copy.sh records the image and the JVM options the server runs with in <B_LABEL>/server.json.
@@ -101,6 +101,8 @@ export TAPSTATE_CREDS=\$HOME/copybench/creds.json
 export OUT=\$HOME/copybench/runs
 export SIZE=$SIZE
 ${COPYBENCH_JAVA_OPTS:+export COPYBENCH_JAVA_OPTS='$COPYBENCH_JAVA_OPTS'}
+${SOURCE_TEMPLATE:+export SOURCE_TEMPLATE='$SOURCE_TEMPLATE'}
+${SOURCE_BATCH:+export SOURCE_BATCH='$SOURCE_BATCH'}
 ENVEOF
 EOF
 log "runtime prerequisites OK"
