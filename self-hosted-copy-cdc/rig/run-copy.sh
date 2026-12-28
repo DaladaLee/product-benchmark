@@ -7,7 +7,7 @@
 #   BACKLOG -> start the server -> server ready -> resume the pipeline -> await-writes -> full verify (untimed).
 # Nothing of Tapstate runs during the prewrite, including the source connection's own SRS capture, which a pipeline
 # stop leaves running at 1b8c0e08; any SRS ring that advances during the prewrite makes the run invalid.
-# Timer: server start -> first await-writes poll with BACKLOG more update statements (docs/method.md#timing);
+# Timer: server start -> first await-writes poll with BACKLOG more update statements on the target collection (docs/method.md#timing);
 # the startup (start -> ready -> resume accepted) is reported separately inside it.
 # Evidence: the store's SRS ring bounds with the server down before and after the prewrite, on every await-writes poll
 # (srs-timeline.jsonl) and after the replay,
@@ -167,22 +167,18 @@ echo "run-copy: snapshot phase drained, the pipeline read the $DRAIN_EVENTS SRS 
 
 # Parallelism assertion, before the timer: GET /api/pipelines/<id>/status carries plan.nodes[] with each node's
 # effective parallelism and batch.maxRecords (PipelineObservationApiTest at 1b8c0e08). The run's plan is fixed
-# by the same pipeline config the resume runs on. Sink nodes are named serve.<...>; the other node is the source.
-# Anything but a plan whose every node matches params.env fails the run.
+# by the same pipeline config the resume runs on. The plan must hold exactly the source node src_<label> and the
+# sink node serve.output, each with the effective parallelism and batch of params.env; anything else fails the run.
 api GET "/api/pipelines/$PIPE/status" > "$RUN/plan.json"
-python3 - "$RUN/plan.json" "$SINK_PARALLELISM" "$SINK_BATCH" "$SOURCE_PARALLELISM" <<'EOF' || {
+python3 - "$RUN/plan.json" "$SRC_ID" "$SOURCE_PARALLELISM" "$SOURCE_BATCH" "$SINK_PARALLELISM" "$SINK_BATCH" <<'EOF' || {
 import json, sys
 plan = json.load(open(sys.argv[1])).get("plan")
-sp, sb, src = (int(v) for v in sys.argv[2:5])
+src_id, src, srcb, sp, sb = sys.argv[2], *(int(v) for v in sys.argv[3:7])
 if not plan or not plan.get("nodes"):
     sys.exit("status carries no plan.nodes")
-bad = []
-for n in plan["nodes"]:
-    eff, batch = n.get("effective"), (n.get("batch") or {}).get("maxRecords")
-    if n["node"].startswith("serve."):
-        if eff != sp or batch != sb: bad.append(f"{n['node']}: effective={eff} batch={batch}, want {sp}/{sb}")
-    elif eff != src: bad.append(f"{n['node']}: effective={eff}, want {src}")
-if bad: sys.exit("mismatch: " + "; ".join(bad))
+got = {n["node"]: [n.get("effective"), (n.get("batch") or {}).get("maxRecords")] for n in plan["nodes"]}
+want = {src_id: [src, srcb], "serve.output": [sp, sb]}
+if got != want: sys.exit(f"mismatch: node -> [effective, batch] {got}, want {want}")
 EOF
   echo "run-copy: parallelism not verified, see $RUN/plan.json" >&2; exit 1; }
 echo "run-copy: parallelism verified (see $RUN/plan.json)"
@@ -220,12 +216,12 @@ EOF
 # The server starts once every database node is as idle as before path A's timer (rig/wait-quiet.sh).
 quiet_point "$RUN"
 # Target-side write counters (rig/lib.sh); PROFILE=1 also profiles the target db.
-BEFORE=$(mongo "$TARGET_URI" "$COUNTERS")
+BEFORE=$(mongo "$TARGET_URI" "$(counters "$TGT_DB.$COLL")")
 [ "$PROFILE" != 1 ] || mongo "$TARGET_URI" "const d = db.getSiblingDB('$TGT_DB'); d.setProfilingLevel(0); d.system.profile.drop();
   d.createCollection('system.profile', {capped: true, size: 1024 * 1024 * 1024}); return d.setProfilingLevel(2).ok;" > /dev/null
 
 echo "== start the Tapstate server, resume"
-# await-writes reads its update-counter baseline, then creates READY; nothing writes to the target until the server
+# await-writes reads its baseline of the target collection's update count, then creates READY; nothing writes to the target until the server
 # is started below, so the baseline holds. On path B every backlog op reaches the target as one update statement
 # (an upsert with $set), so BACKLOG statements mark the end of the replay.
 # Every poll also appends the SRS ring bounds to srs-timeline.jsonl; the rings all live in one cache database.
@@ -235,7 +231,7 @@ if len(dbs) != 1: sys.exit(f"want SRS rings in exactly one cache db, found {sort
 print(dbs.pop())') || { echo "run-copy: no single SRS cache db, see $RUN/srs-evidence.json" >&2; exit 1; }
 READY=$RUN/await-writes.ready
 # shellcheck disable=SC2086
-$COPYBENCH await-writes --uri "$TARGET_URI" --expect-updates "$BACKLOG" --ready-file "$READY" \
+$COPYBENCH await-writes --uri "$TARGET_URI" --ns "$TGT_DB.$COLL" --expect-updates "$BACKLOG" --ready-file "$READY" \
   --timeout-s "$TIMEOUT_S" --poll-ms "$POLL_MS" --store-uri "$STORE_URI" --store-db "$CACHE_DB" \
   --timeline "$RUN/srs-timeline.jsonl" --out "$RUN/await-writes.json" &
 AWAIT_PID=$!
@@ -257,7 +253,7 @@ AWAIT_RC=0
 wait "$AWAIT_PID" || AWAIT_RC=$?
 [ "$AWAIT_RC" = 0 ] || { echo "run-copy: await-writes failed (exit $AWAIT_RC), see $RUN/await-writes.json" >&2; exit 1; }
 MATCH_MS=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["firstMatchEpochMs"])' "$RUN/await-writes.json")
-AFTER=$(mongo "$TARGET_URI" "$COUNTERS")
+AFTER=$(mongo "$TARGET_URI" "$(counters "$TGT_DB.$COLL")")
 SRS_AFTER_REPLAY=$(srs_bounds)
 RC=0
 copybench verify "$TGT_URI" "$TGT_DB" verify.json || RC=$?
@@ -300,7 +296,8 @@ cat > "$RUN/summary.json" <<EOF
  "readyToResumeMs": $((RESUME_MS - READY_MS)), "resumeToMatchMs": $((MATCH_MS - RESUME_MS)),
  "timerEnd": "await-writes.json firstMatchEpochMs", "awaitWrites": $(cat "$RUN/await-writes.json"),
  "verify": "$VERIFY", "verifyNote": $COUNTER_NOTE, "srsOk": $SRS_OK, "srsEvidence": "srs-evidence.json",
- "parallelism": {"status": "verified", "sink": $SINK_PARALLELISM, "sinkBatch": $SINK_BATCH, "source": $SOURCE_PARALLELISM},
+ "parallelism": {"status": "verified", "sink": $SINK_PARALLELISM, "sinkBatch": $SINK_BATCH, "source": $SOURCE_PARALLELISM,
+   "sourceBatch": $SOURCE_BATCH},
  "targetWrites": $(cat "$RUN/target-writes.json")}
 EOF
 cat "$RUN/summary.json"

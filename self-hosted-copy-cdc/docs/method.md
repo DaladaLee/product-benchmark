@@ -39,7 +39,10 @@ client pool, then replays the backlog to the target. Only the replay is timed.
    overlap. The pipeline writes some of these repeats and skips others, so the target's counters cannot tell when
    they are done. The pipeline has its state once the target holds every initial document and the pipeline has
    read every event captured so far: its SRS read position (`srs_consumer_offsets` in the store) equals the ring's
-   largest sequence, with the ring and the target's update count no longer changing.
+   largest sequence, with the ring and the target's update count no longer changing. Then the resolved plan
+   (`GET /api/pipelines/<id>/status`, saved as `plan.json`) must hold exactly two nodes, the source `src_<label>` and
+   the sink `serve.output`, each with the effective parallelism and batch of `rig/params.env`; anything else fails
+   the run. A setting in a pipeline document does not prove what the server runs with, the plan does.
 3. Stop the pipeline and keep that state, then stop the whole Tapstate server (`docker stop`). Tapstate is measured
    as one pipeline including SRS, so nothing of it may run while the backlog is written. Stopping the pipeline alone
    is not enough: at revision 1b8c0e08 the source connection keeps its own SRS capture (a `mode: cdc` source with SRS on by
@@ -89,8 +92,9 @@ The wait is untimed on both paths.
 **A** times inside the writer with a monotonic clock: from the first request to the last acknowledgement.
 
 **B** has no single writer to time, so `rig/run-copy.sh` takes the wall clock just before `docker start`. The timer
-stops at the first 100 ms poll where the target's `serverStatus` `opcounters.update` has grown by the backlog size,
-because each backlog op reaches the target as one update statement. The counter is counted when the statement runs,
+stops at the first 100 ms poll where the benchmark collection's update count (the `top` command's for
+`<target db>.<coll>`) has grown by the backlog size, because each backlog op reaches the target as one update
+statement. The count is taken when the statement runs,
 a few milliseconds before its journaled acknowledgement. The headline is `startToMatchSeconds` and its ops/s. The
 summary also splits it into `startToReadyMs` (server start until a login works and the pipeline status reads
 STOPPED), `readyToResumeMs` (the resume call) and `resumeToMatchMs` (capture and replay), so the startup share can
@@ -98,9 +102,13 @@ be read off. Each poll also reads every SRS ring's `largestSequence` in the stor
 `t`, `targetUpdates`, `rings`). The results table gives, relative to the server start, when every ring had appended
 the backlog size since the first poll (capture and SRS append done; a second ring holds the same changes, so rings are not summed) and when the target had.
 
-**Every poll during a timed phase is O(1).** It reads counters and a few ring documents by `_id`, and never scans data. The full check runs only after
+**Every poll during a timed phase is O(1).** It reads counters (one `top`) and a few ring documents by `_id`, and never scans data. The full check runs only after
 the timer, and it fails the run on any mismatch. That check compares document count, `sum(seq)` and 1,000 sampled
 documents field by field.
 
-The counter covers the whole target mongod, so nothing else may update the target during a run. A replayed op that is
-counted twice would end the timer early; only the full check would catch it.
+The count covers the benchmark collection, so nothing else may update it during a run. A replayed op that is
+counted twice would end the timer early; only the full check would catch it. The server-wide counters are not used
+for this because mongod also writes by itself: every `logicalSessionRefreshMillis` (300 s by default) its logical
+session refresh updates and removes about 330 `config.system.sessions` entries. The write counters read right before
+and after the replay (`target-writes.json` for B, `opcounters.json` for A) hold both the server-wide counts and
+`namespace`, the benchmark collection's.

@@ -47,8 +47,9 @@ Everything else is harness: data generation, load / prewrite / verify, deploymen
 writer parallelism 4; batch ceiling 1024 ops; `w: majority, j: true`; before both timers the harness waits for the
 source, store and target to go quiet (each node first, then all three again as confirmation, each wait up to
 300 s, so up to about 30 minutes in all), and a run whose nodes were not quiet at the timer fails before
-it starts ([docs/method.md](docs/method.md#quiet-start)). `run-copy.sh` asserts Copy's resolved
-parallelism and batch equal these values.
+it starts ([docs/method.md](docs/method.md#quiet-start)). `run-copy.sh` checks Copy's resolved plan: exactly
+the source node with parallelism 1 and batch `SOURCE_BATCH` (1024 by default) and the sink `serve.output` with 4 and
+1024.
 **Deliberately not aligned:** how full Copy's batches actually get. A always sends full 1024-op batches; how many
 operations Copy puts into each target command is part of Copy's efficiency and therefore part of the measured gap.
 
@@ -131,7 +132,7 @@ sequenceDiagram
   TS->>T: snapshot initial documents
   S->>T: poll until estimatedDocumentCount = initial
   S->>ST: poll until the pipeline's SRS read position reaches the ring's end (capture overlap with the snapshot read)
-  S->>TS: read the resolved plan, assert parallelism and batch
+  S->>TS: read the resolved plan, assert each node's parallelism and batch
   S->>TS: stop the pipeline, keeping state
   S->>TS: docker stop (whole server, SRS capture included)
   S->>ST: read SRS ring bounds (server down)
@@ -141,7 +142,7 @@ sequenceDiagram
   Note over S,T: quiet point: wait until source, store and target are quiet (quiet.json)
   S->>T: read write counters (before)
   S->>C: await-writes (background)
-  C->>T: serverStatus: update counter baseline
+  C->>T: top: update count baseline of the target collection
   rect rgb(255, 235, 200)
     Note over S,T: timed (server start to first matching poll)
     Note over S: timer starts just before the server start
@@ -151,7 +152,7 @@ sequenceDiagram
     SRC->>TS: change stream
     TS->>ST: append to the SRS ring
     TS->>T: ordered bulk writes of $set upserts
-    C->>T: serverStatus every 100 ms (O(1))
+    C->>T: top every 100 ms (O(1))
     Note over C: timer stops at the first poll where update statements reached the backlog size
   end
   S->>ST: read SRS ring bounds (after), growth other than the backlog size fails the run
