@@ -102,4 +102,9 @@ the timer, and it fails the run on any mismatch. That check compares document co
 documents field by field.
 
 The counter covers the whole target mongod, so nothing else may update the target during a run. A replayed op that is
-counted twice would end the timer early; only the full check would catch it.
+counted twice would end the timer early; only the full check would catch it. mongod itself also writes: every
+`logicalSessionRefreshMillis` (300 s by default) its logical session refresh updates and removes
+`config.system.sessions` entries, which the counter includes, so a refresh inside the timer can end it up to about a
+hundred statements (well under 0.1 s) early. The write counters read right before and after the replay
+(`target-writes.json` for B, `opcounters.json` for A) therefore also hold `namespace`, the `top` command's counts of
+the benchmark collection alone; a run's statement count is checked against that (`profiling/s4-2026-12-27/final_table.py`).
