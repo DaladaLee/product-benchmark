@@ -11,7 +11,7 @@
 #   PROBE_TARGET=1 adds store-probe.sh on the target too (results under nodes/target/probe/LABEL)
 #   PROBE_TARGET=1 sh run.sh a_medium_wa1 9a0e9e78   # a label starting with a_ runs path A with the same probes
 # An image built by build-full.sh (its commit recorded in ~/s4/revs/IMAGE_TAG) runs with TAPSTATE_REVISION set to it.
-set -u
+set -eu
 D=$(cd "$(dirname "$0")" && pwd)
 . "$D/lib.sh"
 L=$1 IMG=copybench/tapstate:$2
@@ -48,8 +48,9 @@ if [ "${PHASE_A:-}" = 1 ]; then
   echo "setsid nohup sh ~/probe/perf.sh $L 60 > ~/probe/perf-$L.out 2>&1 < /dev/null &" | on store
   log "$L perf launched"
 fi
-wait $PID; RC=$?
-B=$(python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); print(s["startToMatchSeconds"], "verify", s["verify"], "srsOk", s["srsOk"])' "$RES/$L/summary.json" 2>/dev/null)
+RC=0; wait $PID || RC=$?
+B=$(python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); print(s["startToMatchSeconds"], "verify", s["verify"], "srsOk", s["srsOk"])' "$RES/$L/summary.json" 2>/dev/null) \
+  || B="(no summary)"
 [ "$RC" = 0 ] && log "end $L rc=0 B=$B" || log "FAIL $L rc=$RC B=$B (see $RES.out)"
 if [ "${PHASE_A:-}" = 1 ]; then
   { echo "sudo docker exec mongod mongosh --quiet /tmp/prof-off.js > ~/probe/$L/profile.jsonl 2> ~/probe/$L/prof-off.err"

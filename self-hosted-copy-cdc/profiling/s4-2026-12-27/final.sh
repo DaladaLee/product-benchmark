@@ -11,7 +11,7 @@
 #   setsid nohup sh final.sh 3 > ~/s4/final.out 2>&1 < /dev/null &
 #   A_RUNS=0 STEPS="fn:split-insert-new fa:wip-final-o2 fc:wip-final-o3v2 fe:wip-final-o4v2 ff:wip-final-o4v2:hb" sh final.sh 3
 #   A_FIRST=1 STEPS="fb:2d9555ec fc:9a0e9e78:hb:o8" sh final.sh 1
-set -u
+set -eu
 D=$(cd "$(dirname "$0")" && pwd)
 . "$D/lib.sh"
 STEP_LIST=${STEPS:-fn:split-insert-new fa:wip-final-o2 fc:wip-final-o3 fe:wip-final-o4 ff:wip-final-o4:hb}
@@ -20,7 +20,7 @@ A_IMG=$(echo "$STEP_LIST" | awk '{print $1}' | cut -d: -f2)
 run_a() {
   L=a_medium_fd$1
   unset TAPSTATE_JAVA_OPTS
-  SOURCE_TEMPLATE=source.tap.yml SOURCE_BATCH=1024 PROBE_TARGET=1 sh "$D/run.sh" "$L" "$A_IMG"
+  SOURCE_TEMPLATE=source.tap.yml SOURCE_BATCH=1024 PROBE_TARGET=1 sh "$D/run.sh" "$L" "$A_IMG" || true  # the progress log below decides
   tail -n 30 "$P" | grep -q "end $L rc=0" || { log "final FAIL at $L"; exit 1; }
 }
 for r in $(seq "${FIRST:-1}" "$1"); do
@@ -35,7 +35,7 @@ for r in $(seq "${FIRST:-1}" "$1"); do
     case $FLAGS in *:o8:*) TPL=source-batch.tap.yml SB=8192 ;; *) TPL=source.tap.yml SB=1024 ;; esac
     log "$L template=$TPL sourceBatch=$SB javaOpts=${OPTS:-default}"
     if [ -n "$OPTS" ]; then export TAPSTATE_JAVA_OPTS="$OPTS"; else unset TAPSTATE_JAVA_OPTS; fi
-    SOURCE_TEMPLATE=$TPL SOURCE_BATCH=$SB PROBE_TARGET=1 sh "$D/run.sh" "$L" "$IMG"
+    SOURCE_TEMPLATE=$TPL SOURCE_BATCH=$SB PROBE_TARGET=1 sh "$D/run.sh" "$L" "$IMG" || true  # the progress log below decides
     tail -n 30 "$P" | grep -q "end $L rc=0" || { log "final FAIL at $L"; exit 1; }
   done
   [ ! -e ~/s4/stop ] || { log "final stopped"; exit 0; }
