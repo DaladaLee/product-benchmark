@@ -7,8 +7,8 @@ RUN_DIR is a run.sh result dir (<env>---LABEL). Reads LABEL/summary.json, nodes/
 Columns: window start (s); checkpoints completed; checkpoint running (any reading with progress state != 0, or a
 completed one); MB reconciled by checkpoints; journal MB written; journal syncs and mean sync ms; disk writes/s, MB/s,
 mean ms per write and util %; mean commitTransaction ms of all commits in the window; srs_events top update ms per s.
-    python3 -I wt_timeline.py ~/copybench/results/copy-p7---b_medium_l1 5
-    python3 -I wt_timeline.py ~/copybench/results/copy-xr---a_medium_wa5 5 target
+    python3 -I wt_timeline.py ~/copybench/results/<env>---b_medium_l1 5
+    python3 -I wt_timeline.py ~/copybench/results/<env>---a_medium_wa5 5 target
 """
 import datetime, gzip, json, os, statistics, sys
 

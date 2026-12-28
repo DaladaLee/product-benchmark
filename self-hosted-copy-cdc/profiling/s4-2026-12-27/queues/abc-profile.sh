@@ -1,4 +1,4 @@
-# a7-queue3.sh: on the Bench Host, replaces a7-queue2.sh (B rerun cancelled). After a7-queue.sh (PID 278592) has finished
+# abc-profile.sh: on the Bench Host, replaces a cancelled B rerun queue that ran nothing. After abc-round1.sh (PID 278592) has finished
 # C and stopped on ~/s4/stop: a read-only target snapshot (target-top.sh postc), then the profiled C run b_medium_p1
 # (not a result run), then two target snapshots 360 s apart with no benchmark traffic (idle0, idle1).
 S=~/s4/shc/profiling/s4-2026-12-27

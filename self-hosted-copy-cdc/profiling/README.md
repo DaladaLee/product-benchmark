@@ -148,16 +148,16 @@ exists. The step flags set the server and source configuration:
 
 | Script | Runs |
 | --- | --- |
-| `arun.sh LABEL...` | path A runs (copy-h8 fd1–fd3) |
+| `arun.sh LABEL...` | path A runs (fd1–fd3 of the first stacked campaign) |
 | `q2.sh LABEL:IMAGE_TAG...` | `queue.sh` with the arguments once the running `queue.sh` has ended |
 | `after.sh "COMMANDS"` | the commands once no S4 run, queue or wrapper is running |
 | `w2.sh`, `w4.sh` | profiled runs w2 and w4 |
-| `xr-r1.sh`, `xr-r1o3.sh`, `xr-r23.sh` | copy-xr campaign: round 1 after fm1, the `9a0e9e78` image build and its round-1 run f31, rounds 2–3 |
+| `stack-round1.sh`, `stack-round1-o3.sh`, `stack-rounds23.sh` | the stacked campaign on main: round 1 after fm1, the `9a0e9e78` image build and its round-1 run f31, rounds 2–3 |
 | `w5b.sh` | profiled run w5, then A run wa5 with the store and target probed |
 | `q1.sh` | quiet-aligned A fdq1 and B fq31 |
 | `o6a.sh`, `o6b.sh`, `w6.sh` | builds and runs o6a1 and o6b1, profiled run w6 |
-| `a7-queue.sh` | copy-a7: A fd1, B fb1 (`2d9555ec`), C fc1 (`9a0e9e78:hb:o8`) |
-| `a7-queue3.sh` | `target-top.sh` after fc1, profiled run p1, two idle target snapshots 360 s apart |
+| `abc-round1.sh` | A fd1, B fb1 (`2d9555ec`), C fc1 (`9a0e9e78:hb:o8`) |
+| `abc-profile.sh` | `target-top.sh` after fc1, profiled run p1, two idle target snapshots 360 s apart |
 
 ### Analyse
 

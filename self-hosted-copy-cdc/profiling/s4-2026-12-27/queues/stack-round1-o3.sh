@@ -1,4 +1,4 @@
-# After round 1 (xr-r1.sh, PID 246172): build the final O3 image, then its round-1 run with the O5 heartbeat.
+# After round 1 (stack-round1.sh, PID 246172): build the final O3 image, then its round-1 run with the O5 heartbeat.
 while kill -0 246172 2>/dev/null; do sleep 5; done
 tail -n 3 ~/copybench/results/s4-progress.log | grep -q "final done" || exit 1
 cd ~/s4/shc/profiling/s4-2026-12-27

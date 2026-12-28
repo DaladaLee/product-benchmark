@@ -1,4 +1,4 @@
-# a7-queue.sh: on the Bench Host, strictly serial on lease copy-a7. Waits for the full builds (build-full.sh, PID 278519)
+# abc-round1.sh: on the Bench Host, strictly serial on the lease in ~/s4/env. Waits for the full builds (build-full.sh, PID 278519)
 # and checks both images were built, then one round A -> B (main 2d9555ec, source 1 x 1024) -> C (9a0e9e78 + 1 s
 # heartbeat + source batch 8192), all with the server heap at 65%, then one profiled C run b_medium_p1 (not a result run).
 S=~/s4/shc/profiling/s4-2026-12-27

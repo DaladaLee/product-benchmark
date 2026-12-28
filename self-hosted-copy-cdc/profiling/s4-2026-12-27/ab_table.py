@@ -3,7 +3,7 @@
 Per run: image tag and patched commit (LABEL/server.json), B seconds (startToMatchSeconds), verify, srsOk, and, from
 the store probe's `top` totals over the replay, srs_events update and insert statements and their store milliseconds
 per 1,000 events, and the store's aborted transactions.
-    python3 -I ab_table.py ~/copybench/results/copy-p7---b_medium_{k,i,r}{1,2,3}
+    python3 -I ab_table.py ~/copybench/results/<env>---b_medium_{k,i,r}{1,2,3}
 """
 import collections, json, os, statistics, sys
 

@@ -1,4 +1,4 @@
-# Rounds 2-3 of copy-xr (all groups, then A), right after the O3 round-1 run (xr-r1o3.sh, PID 247617).
+# Rounds 2-3 of the stacked campaign (all groups, then A), right after the O3 round-1 run (stack-round1-o3.sh, PID 247617).
 while kill -0 247617 2>/dev/null; do sleep 5; done
 tail -n 3 ~/copybench/results/s4-progress.log | grep -q "final done" || exit 1
 cd ~/s4/shc/profiling/s4-2026-12-27

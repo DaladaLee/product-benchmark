@@ -4,7 +4,7 @@ RUN_DIR is a run.sh result dir (<env>---LABEL): reads LABEL/summary.json (startE
 nodes/store/probe/LABEL/profile.jsonl.gz. Prints, for the replay window, per namespace and op: count, median and p90
 of micros, cpuNanos and planningTimeMicros, sums of keysExamined, docsExamined, nMatched, nModified, nUpserted,
 keysInserted and writeConflicts, the plan summaries and median document size; and commitTransaction micros.
-    python3 -I s4_profile.py ~/copybench/results/copy-p7---b_medium_l1
+    python3 -I s4_profile.py ~/copybench/results/<env>---b_medium_l1
 """
 import collections, glob, gzip, json, os, statistics, sys
 
