@@ -53,16 +53,9 @@ revision label that `rig/run-on-cluster.sh` checks stays.
 | `patch-image-classes.sh BASE_IMAGE NEW_TAG COMMIT SOURCE...` | the classes of each source file, compiled together, in its module's jar |
 | `patch-image-module.sh BASE_IMAGE NEW_TAG COMMIT MODULE_DIR` | every class of one module, compiled against the image's other jars, in that module's jar |
 
-The images of the Copy profile, each from `copybench/tapstate:1b8c0e08` and a commit of the DaladaLee/tapstate fork.
-They were built by these steps with the sources sent inline and without the patched-commit label.
-
-| Image | Script | Commit | Sources |
-| --- | --- | --- | --- |
-| `-diag1` | classes | `7ac8fec81835930ec96bc81b2cb13746870117d4` | `runtime/srs/src/main/java/io/tapstate/runtime/srs/NativeSrsCaptureRunUnit.java` |
-| `-diag2` | classes | `b8dc9916a5d4aa1140d748e53d44458da981a3ca` | that and `adapters/adapter-pdk/src/main/java/io/tapstate/adapters/pdk/PdkCapturePort.java` |
-| `-diag4` | classes | `9cd1589dd081494462e98b1b4a7d036af634f179` | those and `adapters/adapter-mongo-store/src/main/java/io/tapstate/adapters/mongostore/MongoSrsLogStore.java` |
-| `-diag5` | classes | `44bd4c38b6a62682e37e46284a16df50a1205550` | the same three |
-| `-split` | module | `1b14f236cb82a1d21026ddd8f9a0ce9b03f54a91` | `adapters/adapter-mongo-store` |
+The 12-25 profile built five images this way from the pinned image and commits of the DaladaLee/tapstate fork, with
+the sources sent inline and without the patched-commit label: `-diag1`, `-diag2`, `-diag4`, `-diag5` (diagnostic
+switches) and `-split` (the split SRS bounds module). They are earlier builds and are not listed here.
 
 ## Run queues
 
@@ -101,4 +94,130 @@ python3 profiling/wall_stages.py runtime/probe/<label> <run dir>/summary.json
 python3 profiling/store_write_time.py runtime/probe/<label>
 python3 profiling/serverstatus_delta.py store/probe/<label>/ss-store.jsonl <run dir>/summary.json
 python3 profiling/store_profiler_table.py store/probe/<label>/profile.jsonl.gz <run dir>/summary.json
+```
+
+## S4 profile (`s4-2026-12-27/`)
+
+The scripts of the later Copy profiles (S4, the serial SRS append). The Bench Host ones
+source `lib.sh`: the lease id in `~/s4/env`, the harness copy in `~/s4/shc` (its commit in `~/s4/shc/COMMIT`, logged
+with every run) and progress lines in `~/copybench/results/s4-progress.log`. Each run's results land in
+`~/copybench/results/<env>---<label>/`: the run directory of `rig/run-on-cluster.sh` plus `nodes/<role>/probe/<label>/`.
+
+### Collect
+
+| Script | Host | What it records | Output |
+| --- | --- | --- | --- |
+| `run.sh LABEL IMAGE_TAG` | Bench Host | one fully reset Medium B run of `copybench/tapstate:IMAGE_TAG` with `store-probe.sh` on the store; `PROBE_TARGET=1` on the target too; `PHASE_A=1` adds `rt.sh` (wall), the store profiler (`prof-on.js`, `PROFILE_ALL=1` for every cache-db operation) and `perf.sh` 40 s after the server start; a label starting with `a_` runs path A with the same probes; `TAPSTATE_JAVA_OPTS`, `SOURCE_TEMPLATE` and `SOURCE_BATCH` pass through | the run directory, the pulled probes, `mongod-slow.log.gz` (commit and bounds log lines, `PHASE_A`) |
+| `rt.sh LABEL wall\|cpu` | runtime | async-profiler 4.6 on the server from its start to the timer end (wall 20 ms or CPU 10 ms, per thread); `/proc` thread CPU every 2 s; wall only, a thread dump every 10 s | `prof.jfr`, `wall*.collapsed` or `cpu.collapsed`, flame graph HTML, `win/<s>/wall-{runnable,sleeping}.collapsed` (20 s windows), `threads.tsv.gz`, `dump<n>.txt`, `times.txt` |
+| `store-probe.sh LABEL MINUTES` | store or target | every 500 ms `serverStatus` (opLatencies, transactions, opcounters, WiredTiger checkpoint, log, transaction, cache, block-manager, connection) and the cache db's per-collection `top`; `top -H` of mongod and `/proc/diskstats` every 1 s | `ss.jsonl`, `top.txt`, `disk.txt`, `top-pid.txt` |
+| `prof-on.js`, `prof-off.js` | store, in the mongod container | every 100th SRS event upsert, every event insert and delete, every `srs_log_bounds` operation, every write conflict and every `commitTransaction`; `prof-off.js` exports with event documents replaced by their BSON size | `profile.jsonl.gz` |
+| `perf.sh LABEL SECONDS` | store | Linux perf of mongod at 999 Hz with call graphs | `perf-threads.txt`, `perf-busy.txt`, `perf-all.txt`, `perf-script.txt.gz` |
+| `target-top.sh TAG` | Bench Host | one read-only snapshot of the target: opcounters, logical session cache, `logicalSessionRefreshMillis`, `config.system.sessions` count, per-namespace `top` counts | `~/s4/target-top-TAG.json` |
+| `mongod-alloc.sh` | store | transparent huge pages, the container's `GLIBC_TUNABLES`, mongod's allocator log lines, tcmalloc's per-CPU cache flag | stdout |
+| `refcheck.js` | any mongod (`mongosh --quiet refcheck.js`) | whether nested `$ref` / `$id` / `$db` fields are accepted and stored the same by an insert and by a `$replaceWith` upsert; uses and drops the database `refcheck_tmp` | stdout |
+| `docsize.js` | store, after a run and before the next reset | `srs_events` collection stats and the BSON size of each top-level field of the three newest events | stdout |
+
+### Images
+
+| Script | Builds |
+| --- | --- |
+| `build.sh TAG COMMIT SRC_TGZ` | `copybench/tapstate:TAG` on the runtime node: `BASE` (default the pinned base image) with `MODULE` (default `adapters/adapter-mongo-store`) recompiled from `SRC_TGZ` by `../patch-image-module.sh`, or only the classes in `SOURCES` by `../patch-image-classes.sh`; `LOAD=1` loads the base tarball first |
+
+### Analyse
+
+`RUN_DIR` is a result directory `<env>---<label>`.
+
+| Script | Input | Prints |
+| --- | --- | --- |
+| `s4_profile.py RUN_DIR` | `profile.jsonl.gz`, `summary.json` | per namespace and op over the replay: count, median and p90 of micros, cpuNanos and planning time, keys and documents examined, upserts, write conflicts, plan summaries, document size; commit micros |
+| `s4_split.py RUN_DIR` | `rt.sh` windows, `ss.jsonl` | per 20 s window, S4's milliseconds per append batch by what the append thread does (idle, existence query, insert, bounds, daily count, capabilities, commit, session, model checks, encode, other), each as wait and CPU |
+| `wt_timeline.py RUN_DIR [STEP_S] [ROLE]` | `ss.jsonl`, `disk.txt`, `mongod-slow.log.gz` if present | per window over the replay (path A: over the direct writer's timer): checkpoints, MB reconciled, journal MB and syncs, disk writes, MB/s, ms per write and util, mean commit ms, `srs_events` update time; `ROLE` `target` reads the target's probe |
+| `perf_frames.py PERF_SCRIPT_GZ [ROOT_FRAME]` | `perf-script.txt.gz` | samples per command kind of the conn threads, then for stacks holding `ROOT_FRAME` (default the update command) the share per bucket (allocator, WiredTiger, oplog, index keys, pipeline parse, ...) and the top leaf frames |
+| `ab_table.py RUN_DIR...` | `summary.json`, `server.json`, `ss.jsonl` | per run: image, patched commit, B seconds, verify, srsOk, `srs_events` update and insert counts and store ms per 1,000 events, aborted transactions; median and min–max per image |
+
+`../s4-2026-12-26/commit_join.py` and `../s4-2026-12-26/q_timeline.py` read these runs as well.
+
+### Example
+
+```sh
+# Bench Host: one profiled run with the target probed
+TAPSTATE_JAVA_OPTS="-XX:MaxRAMPercentage=65.0 -Dtapstate.hz.heartbeat-interval=1s" PHASE_A=1 PROFILE_ALL=1 PROBE_TARGET=1 \
+  sh profiling/s4-2026-12-27/run.sh b_medium_w1 <image tag>
+# anywhere, with the result directories copied back
+python3 -I profiling/s4-2026-12-27/s4_split.py <env>---b_medium_w1
+python3 -I profiling/wall_stages.py <env>---b_medium_w1/nodes/runtime/probe/b_medium_w1 <env>---b_medium_w1/b_medium_w1/summary.json
+python3 -I profiling/s4-2026-12-26/q_timeline.py <env>---b_medium_w1
+python3 -I profiling/s4-2026-12-27/wt_timeline.py <env>---b_medium_w1 5
+python3 -I profiling/s4-2026-12-27/wt_timeline.py <env>---b_medium_w1 5 target
+python3 -I profiling/s4-2026-12-26/commit_join.py <env>---b_medium_w1
+```
+
+## 12-28 profile of the final stack (`s4-2026-12-28/`)
+
+The analyses of the profiled run p1 (the final stack with a 1 s heartbeat and source batch 8192), as they ran; they
+read a `run.sh` result directory with `PHASE_A=1 PROFILE_ALL=1 PROBE_TARGET=1`. `grid.py` replaces an earlier
+one-off of the same 20 ms grid that was not kept.
+
+| Script | Input | Prints |
+| --- | --- | --- |
+| `grid.py JFR_TEXT RUN_DIR S4_THREAD WINDOWS` | `jfr print --stack-depth 64 --events profiler.WallClockSample` of `rt.sh`'s `prof.jfr`; the S4 thread's name (the busiest partition thread in `wall_stages.py`); 5 s window starts relative to the server start | per 20 ms slot in which S1, S3, the append thread and S4 all have samples: S4's state counts and busy share, what the other three do while S4 is busy or idle, and S4 idle by (append thread, S1); a name that matches no thread ends in a division by zero |
+| `batches.py RUN_DIR WINDOWS` | `profile.jsonl.gz` | SRS append batches (`srs_events` inserts) and events in the windows: events per batch, ms per batch, events/s |
+| `cap5.py RUN_DIR WT_STORE WT_TARGET` | `srs-timeline.jsonl`, the outputs of `wt_timeline.py RUN_DIR 5` and `wt_timeline.py RUN_DIR 5 target` | capture and target rate per 5 s with each node's disk MB/s and util, and the steady capture rate (store util < 30 %) |
+| `tail.py RUN_DIR` | `srs-timeline.jsonl` | start -> first append, replay, capture first -> end, tail (capture end -> target match), rates per 5 s |
+| `s5_reads.py RUN_DIR` | `profile.jsonl.gz` | `srs_events` read passes by query shape (limit 1: the append's existence check; limit 512 with an `_id` projection: trim; no limit: the replay reader S5): passes, documents per pass |
+| `offsets.py RUN_DIR` | `ss.jsonl` `top` | over the replay: consumer offset updates, `srs_events` queries and getmores |
+| `append_txns.py RUN_DIR` | `profile.jsonl.gz`, `mongod-slow.log.gz` | append transactions (with an `srs_events` insert): whether one starts before the previous commit ends, the gap and span, clients, sessions, write conflicts, the bounds documents they update |
+| `bounds.py RUN_DIR` | `profile.jsonl.gz` | `srs_log_bounds` updates in the replay per document (`_id` with the ring shortened), modified count |
+| `wt_sources.py RUN_DIR` | `ss.jsonl` | per 5 s: WiredTiger block, checkpoint, journal and cache bytes written, dirty bytes, eviction attempts, bytes reconciled |
+
+```sh
+R=<env>---b_medium_p1
+python3 -I profiling/s4-2026-12-27/wt_timeline.py $R 5 > wt.txt
+python3 -I profiling/s4-2026-12-27/wt_timeline.py $R 5 target > wtt.txt
+python3 -I profiling/s4-2026-12-28/cap5.py $R wt.txt wtt.txt
+python3 -I profiling/s4-2026-12-28/batches.py $R 15,20,25,30,35,55,60
+python3 -I profiling/s4-2026-12-28/append_txns.py $R
+jfr print --stack-depth 64 --events profiler.WallClockSample $R/nodes/runtime/probe/b_medium_p1/prof.jfr > p1.txt
+python3 -I profiling/s4-2026-12-28/grid.py p1.txt $R <S4 thread name> 15,20,25,30,35,55,60
+```
+
+## 12-26 profile (`s4-2026-12-26/`)
+
+The scripts of the 12-26 profile (Medium B on the `-split` image, runs q1–q3), kept as they ran: read, not rerun
+(they hard-code their paths, and `prep.sh` and `run.sh` do not stop at the first failing command). On the
+Bench Host they expected `~/r4` to hold `rt.sh` (the same script as `../s4-2026-12-27/rt.sh`), `st.sh`, `prof-on.js` and `prof-off.js`,
+the lease id in `~/r4/env` and the harness copy in `~/copybench/shc-v2`; `prep.sh` leased the cluster and built the
+`-split` image with `~/wc/build.sh`. That build is not kept here: it carried the split module's sources
+inline as base64 and did the steps of `../patch-image-module.sh` (compile the module against the image's other jars,
+replace its classes in the module jar); see Patched server images.
+
+| Script | Host | Does | Output |
+| --- | --- | --- | --- |
+| `prep.sh` | Bench Host | leases a Copy cluster, loads the base image, builds the split-bounds image | `~/r4/env`, progress lines |
+| `run.sh LABEL wall\|cpu` | Bench Host | one Medium B run with `rt.sh` on the runtime and `st.sh` on the store and target, pulls the probes; `PROFILE_COMMITS=1` adds the commit profiler | the run directory with `nodes/<role>/probe/<label>/` |
+| `st.sh LABEL MINUTES` | store or target | as `../s4-2026-12-27/store-probe.sh`, but of WiredTiger only the log, transaction and cache size sections, plus every SRS ring's bounds and the pipeline's SRS read offsets every 500 ms, and the mongod command line once | `ss.jsonl`, `top.txt`, `disk.txt`, `store-config.json` |
+| `prof-on.js`, `prof-off.js` | store, in the mongod container | `commitTransaction` and the `srs_log_bounds` updates; the filter also sends them to the slow-query log | `profile.jsonl.gz`, `mongod-slow.log.gz` |
+
+| Script | Input | Prints |
+| --- | --- | --- |
+| `commit_join.py RUN_DIR` | `mongod-slow.log.gz` | SRS append commits (the next `commitTransaction` on the connection of a `largestSequence` bounds update) against all other commits: duration, write concern wait, CPU; per 20 s window |
+| `commits.py RUN_DIR` | `profile.jsonl.gz` | the same from the profile, joined by session and transaction number (the export held no commit entries, so it matched none) |
+| `q_timeline.py RUN_DIR` | `srs-timeline.jsonl` | first capture, capture complete, target done, 5 s rates and the stretches over 2 s in which the target's update count did not move |
+| `threads.py DIR [THREAD_REGEX]` | `wall-{runnable,sleeping}.collapsed` | per thread: runnable share and the top (state, deepest Tapstate frame, leaf kind) buckets |
+| `win.py PROBE_DIR` | `win/<s>/` (reads `threads.py` next to it) | per 20 s window, the share of CPU, own IO, waiting on another thread, blocked on a full queue and idle for S1, S3, S4, S5 and S8 |
+| `s4win.py RUN_DIR` | `win/<s>/`, `ss.jsonl` | per 20 s window, S4's milliseconds per append transaction: bulk write, commit, other IO, CPU, idle |
+| `ss_win.py RUN_DIR [WINDOW_S]` | store and target `ss.jsonl` | per window: capture and read rates, read lag, target updates, store commits, aborts, write and transaction latency, journal syncs |
+| `tcpu.py PROBE_DIR [WINDOW_S] [TOP_N]` | `threads.tsv.gz`, collapsed profiles for names | JVM cores and the busiest threads' CPU, per window |
+| `mtop.py RUN_DIR ROLE` | `top.txt` | mongod total and conn-thread CPU over the replay, the busiest threads |
+| `disk.py RUN_DIR ROLE` | `disk.txt` | per 20 s window: writes/s, MB/s, ms per write, util |
+| `topns.py RUN_DIR [FROM_S] [TO_S]` | `ss.jsonl` `top` | store time per cache collection and op per append transaction |
+
+The runs were started on the Bench Host with `sh ~/r4/prep.sh`, then `sh ~/r4/run.sh b_medium_q1 wall` and
+`PROFILE_COMMITS=1 sh ~/r4/run.sh b_medium_q3 wall`. The analyses run anywhere, over the recorded run directories:
+
+```sh
+python3 -I profiling/s4-2026-12-26/win.py <env>---b_medium_q1/nodes/runtime/probe/b_medium_q1
+python3 -I profiling/s4-2026-12-26/s4win.py <env>---b_medium_q1
+python3 -I profiling/s4-2026-12-26/commit_join.py <env>---b_medium_q3
+python3 -I profiling/s4-2026-12-26/topns.py <env>---b_medium_q3
 ```
