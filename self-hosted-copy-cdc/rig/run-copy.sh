@@ -107,12 +107,12 @@ copybench load "$SRC_URI" "$SRC_DB" load.json
 echo "== connections + pipeline $PIPE"
 # The connection and pipeline documents live in tapstate/pipeline/; ${VAR} placeholders are filled from this
 # script's variables and newlines become \n so each document fits into the JSON drafts below.
-export PIPE SRC_ID TGT_ID SRC_URI TGT_URI COLL WRITE_CONCERN JOURNAL
+export PIPE SRC_ID TGT_ID SRC_URI TGT_URI COLL WRITE_CONCERN JOURNAL SOURCE_BATCH
 render() {
   python3 -c 'import os, string, sys; print(string.Template(open(sys.argv[1]).read()).substitute(os.environ).replace("\n", "\\n"), end="")' \
     "$HERE/../tapstate/pipeline/$1"
 }
-SRC_YML=$(render source.tap.yml)
+SRC_YML=$(render "$SOURCE_TEMPLATE")
 TGT_YML=$(render target.tap.yml)
 PIPE_YML=$(render copy.tap.yml)
 api POST /api/artifacts:apply "{\"drafts\":[{\"source\":\"source.tap.yml\",\"content\":\"$SRC_YML\"},{\"source\":\"target.tap.yml\",\"content\":\"$TGT_YML\"}]}"; echo
@@ -297,7 +297,7 @@ cat > "$RUN/summary.json" <<EOF
  "timerEnd": "await-writes.json firstMatchEpochMs", "awaitWrites": $(cat "$RUN/await-writes.json"),
  "verify": "$VERIFY", "verifyNote": $COUNTER_NOTE, "srsOk": $SRS_OK, "srsEvidence": "srs-evidence.json",
  "parallelism": {"status": "verified", "sink": $SINK_PARALLELISM, "sinkBatch": $SINK_BATCH, "source": $SOURCE_PARALLELISM,
-   "sourceBatch": $SOURCE_BATCH},
+   "sourceBatch": $SOURCE_BATCH, "sourceTemplate": "$SOURCE_TEMPLATE"},
  "targetWrites": $(cat "$RUN/target-writes.json")}
 EOF
 cat "$RUN/summary.json"
