@@ -228,6 +228,15 @@ only with equal heap settings in `server.json`'s `javaToolOptions`. For example,
 TAPSTATE_JAVA_OPTS="-XX:MaxRAMPercentage=65.0 -Dtapstate.hz.heartbeat-interval=1s" sh rig/run-on-cluster.sh <env-id> - b_medium_1
 ```
 
+`SOURCE_TEMPLATE` picks the source document in `tapstate/pipeline/` (default `source.tap.yml`, Tapstate's defaults);
+[`source-batch.tap.yml`](tapstate/pipeline/source-batch.tap.yml) is the same source with `execution: {batch:
+{max_records: ${SOURCE_BATCH}}}`. The plan check then requires the source node's effective batch to equal
+`SOURCE_BATCH`, and `summary.json` records both under `parallelism` (`sourceBatch`, `sourceTemplate`):
+
+```sh
+SOURCE_TEMPLATE=source-batch.tap.yml SOURCE_BATCH=8192 sh rig/run-on-cluster.sh <env-id> - b_medium_1
+```
+
 Every B run writes `server.json` into its run directory: `imageId`, `imageTag`, `baseRevision` (the revision
 label), `patchedCommit` (`null` without the label), `javaToolOptions` (as set in the running container) and
 `javaVersion` (the container's `java -version`).
