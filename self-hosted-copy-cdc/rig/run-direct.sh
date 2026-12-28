@@ -38,13 +38,13 @@ mkdir -p "$RUN"
 
 # shellcheck disable=SC2086
 $COPYBENCH load $WORKLOAD --out "$RUN/load.json"
-COUNTERS_BEFORE=$(mongo "$URI" "$COUNTERS")
+COUNTERS_BEFORE=$(mongo "$URI" "$(counters "$DB.$COLL")")
 # The direct writer starts once every database node is idle again after the load (rig/wait-quiet.sh), so the load's
 # write-back stays out of the timed replay.
 quiet_point "$RUN"
 # shellcheck disable=SC2086
 $COPYBENCH direct $WORKLOAD --concurrency "$DIRECT_CONCURRENCY" --batch "$DIRECT_BATCH" --out "$RUN/direct.json"
-COUNTERS_AFTER=$(mongo "$URI" "$COUNTERS")
+COUNTERS_AFTER=$(mongo "$URI" "$(counters "$DB.$COLL")")
 
 VERIFY_RC=0
 # shellcheck disable=SC2086
