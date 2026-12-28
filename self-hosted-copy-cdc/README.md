@@ -44,8 +44,10 @@ serve:
 Everything else is harness: data generation, load / prewrite / verify, deployment, reset, sampling and results.
 
 **Aligned between A and B:** write form (`$set` of the full document as an upsert on `_id`, ordered bulk writes);
-writer parallelism 4; batch ceiling 1024 ops; `w: majority, j: true`. `run-copy.sh` asserts Copy's resolved
-parallelism and batch equal these values.
+writer parallelism 4; batch ceiling 1024 ops; `w: majority, j: true`; both timers start only once the source, store
+and target are quiet ([docs/method.md](docs/method.md#quiet-start)). `run-copy.sh` checks Copy's resolved plan: exactly
+the source node with parallelism 1 and batch `SOURCE_BATCH` (1024 by default) and the sink `serve.output` with 4 and
+1024.
 **Deliberately not aligned:** how full Copy's batches actually get. A always sends full 1024-op batches; how many
 operations Copy puts into each target command is part of Copy's efficiency and therefore part of the measured gap.
 
@@ -58,7 +60,7 @@ node it acts on, and every node writes its measurements to a local file.
 | --- | --- |
 | Bench Host | `rig/run-on-cluster.sh`: ships scripts, triggers each step, pulls results |
 | runtime | `rig/run-direct.sh` (A), `rig/run-copy.sh` (B), the Tapstate server, `copybench` |
-| source, store, target | one MongoDB each; `rig/reset-db-node.sh` |
+| source, store, target | one MongoDB each; `rig/reset-db-node.sh`; `rig/wait-quiet.sh` before each timer |
 | all four nodes | `rig/host-facts.sh`: hardware and environment, once per pair; `rig/sample-node-start.sh`: CPU and memory once per second into a local file |
 
 ### Campaign (Bench Host)
@@ -79,6 +81,7 @@ sequenceDiagram
   BH->>RT: sample-node-start.sh
   BH->>DB: sample-node-start.sh
   BH->>RT: run-direct.sh (A), then poll its exit code every 10 s
+  Note over BH,DB: when the run asks at its quiet point: wait-quiet.sh on each DB node, then quiet.json to the runtime
   BH->>DB: reset again
   BH->>RT: reset-runtime.sh install (fresh Tapstate)
   BH->>RT: run-copy.sh (B), then poll its exit code every 10 s
@@ -98,6 +101,7 @@ sequenceDiagram
   S->>C: load
   C->>T: insert initial documents
   S->>T: read write counters (before)
+  Note over S,T: quiet point: wait until source, store and target are quiet (quiet.json)
   S->>C: direct
   C->>C: build every write model; the 4 workers share one client pool and each pings it
   rect rgb(255, 235, 200)
@@ -126,13 +130,14 @@ sequenceDiagram
   TS->>T: snapshot initial documents
   S->>T: poll until estimatedDocumentCount = initial
   S->>ST: poll until the pipeline's SRS read position reaches the ring's end (capture overlap with the snapshot read)
-  S->>TS: read the resolved plan, assert parallelism and batch
+  S->>TS: read the resolved plan, assert each node's parallelism and batch
   S->>TS: stop the pipeline, keeping state
   S->>TS: docker stop (whole server, SRS capture included)
   S->>ST: read SRS ring bounds (server down)
   S->>C: prewrite
   C->>SRC: backlog of inserts and partial $set updates
   S->>ST: read SRS ring bounds again, any change fails the run
+  Note over S,T: quiet point: wait until source, store and target are quiet (quiet.json)
   S->>T: read write counters (before)
   S->>C: await-writes (background)
   C->>T: serverStatus: update counter baseline
@@ -212,6 +217,27 @@ when committing a container that holds the patched server:
 docker commit --change 'LABEL io.tapstate.benchmark.patched-commit=<commit>' <container> copybench/tapstate:<tag>
 ```
 
+`TAPSTATE_JAVA_OPTS` replaces the server's default `-XX:MaxRAMPercentage=65.0` of [`tapstate/install.sh`](tapstate/install.sh)
+as a whole, so a run that adds an option repeats the default to keep the same heap, and configurations are compared
+only with equal heap settings in `server.json`'s `javaToolOptions`. For example, a 1 s Hazelcast heartbeat (default
+5 s):
+
+```sh
+TAPSTATE_JAVA_OPTS="-XX:MaxRAMPercentage=65.0 -Dtapstate.hz.heartbeat-interval=1s" sh rig/run-on-cluster.sh <env-id> - b_medium_1
+```
+
+`SOURCE_TEMPLATE` picks the source document in `tapstate/pipeline/` (default `source.tap.yml`, Tapstate's defaults);
+[`source-batch.tap.yml`](tapstate/pipeline/source-batch.tap.yml) is the same source with `execution: {batch:
+{max_records: ${SOURCE_BATCH}}}`. The plan check then requires the source node's effective batch to equal
+`SOURCE_BATCH`, and `summary.json` records both under `parallelism` (`sourceBatch`, `sourceTemplate`):
+
+```sh
+SOURCE_TEMPLATE=source-batch.tap.yml SOURCE_BATCH=8192 sh rig/run-on-cluster.sh <env-id> - b_medium_1
+```
+
+An image of another revision (a full build with `tapstate/build-image.sh <commit>`) runs with `TAPSTATE_REVISION` set
+to that commit, which `run-on-cluster.sh` then expects as the image's revision label.
+
 Every B run writes `server.json` into its run directory: `imageId`, `imageTag`, `baseRevision` (the revision
 label), `patchedCommit` (`null` without the label), `javaToolOptions` (as set in the running container) and
 `javaVersion` (the container's `java -version`).
@@ -224,6 +250,10 @@ Every run directory also gets `env.json`, written by `run-on-cluster.sh` before 
 an EBS NVMe device's serial is its volume id without the hyphen, `vol0abc…` for `vol-0abc…`) and `dataFilesystem` (`findmnt` of `/var/lib/bench-mongo` on a DB
 node, `/var/lib/docker` on the runtime). EBS IOPS and throughput are not visible from inside an instance; look them
 up by volume id. A probe that fails records `null` and does not stop the run.
+
+Every run directory also gets `quiet.json` ([docs/method.md](docs/method.md#quiet-start)), and an A run's
+`summary.json` records `direct.preparationSeconds`: from the `copybench direct` launch to its timer start (JVM start,
+building the trace and every request, connection warm-up), untimed.
 
 ## Status
 
