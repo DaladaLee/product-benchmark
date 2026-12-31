@@ -26,8 +26,9 @@ N=$1; IMG=$2; PORT=$3; STORE_URI=$4; CREDS=$5
 NET=${NET:-host}
 SUFFIX=${SUFFIX:-}
 # Every server JVM of the container logs its GC to its own file in the data volume (%t: the JVM's start time), which
-# rig/run-copy.sh copies into the run directory.
-GC_LOG='-Xlog:gc*:file=/var/lib/tapstate/logs/gc-%t.log:time,uptime'
+# rig/run-copy.sh copies into the run directory. The gc tag alone carries each pause's end and duration;
+# filecount=0 keeps one unrotated file per JVM.
+GC_LOG='-Xlog:gc:file=/var/lib/tapstate/logs/gc-%t.log:time,uptime:filecount=0'
 JAVA_OPTS="${JAVA_OPTS:--XX:MaxRAMPercentage=65.0} $GC_LOG"
 DOCKER_OPTS=${DOCKER_OPTS:-}
 HERE=$(cd "$(dirname "$0")" && pwd)

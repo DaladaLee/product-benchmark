@@ -222,7 +222,7 @@ docker commit --change 'LABEL io.tapstate.benchmark.patched-commit=<commit>' <co
 `TAPSTATE_JAVA_OPTS` replaces the server's default `-XX:MaxRAMPercentage=65.0` of [`tapstate/install.sh`](tapstate/install.sh)
 as a whole, so a run that adds an option repeats the default to keep the same heap, and configurations are compared
 only with equal heap settings in `server.json`'s `javaToolOptions`. `install.sh` appends its GC log option
-(`-Xlog:gc*:file=/var/lib/tapstate/logs/gc-%t.log:time,uptime`) to either. For example, a 1 s Hazelcast heartbeat (default
+(`-Xlog:gc:file=/var/lib/tapstate/logs/gc-%t.log:time,uptime:filecount=0`) to either. For example, a 1 s Hazelcast heartbeat (default
 5 s):
 
 ```sh
