@@ -258,6 +258,14 @@ the run without them. It saves the response as `srs-store-metrics.json`; `srs-st
 ring the load count and time and, for both histograms, count, sum and p50/p95/p99 (the upper bound of the bucket
 holding that rank, `null` above the last bound).
 
+A server built with the benchmark-only counter and duplicate patches also prints `SRS_SEQUENCE_GAP` (once a second
+per ring: `tail`, `next`, `gap`), `SRS_LOAD_COMMANDS` (every 5 s, the JVM's cumulative read back commands by name)
+and `SRS_DUPLICATE_APPEND` (one per constructed batch) lines to stdout. `run-copy.sh` keeps them, from `docker logs`,
+as `bench-lines.txt`, also when the run fails, and [`rig/bench_lines.py`](rig/bench_lines.py) writes `bench.json`,
+which `summary.json` repeats under `bench`: the gap samples inside the timer (p50, p95, max, share above 1024), the
+timed JVM's last command totals with their average per transaction, and the constructed batches inside the timer
+(count, summed `appendMs` and `prewriteMs`); each part is `null` without its lines.
+
 Every run directory also gets `env.json`, written by `run-on-cluster.sh` before the first reset: `imageTarball`
 (`file` and `sha256` of the `TAPSTATE_TARBALL` in `ARTIFACTS`, `sha256` `null` when the file is absent) and, under
 `nodes.<role>`, what [`rig/host-facts.sh`](rig/host-facts.sh) reads on each of the four nodes: `instanceType` and

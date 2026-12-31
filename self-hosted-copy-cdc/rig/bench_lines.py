@@ -1,0 +1,70 @@
+#!/usr/bin/env python3
+"""Summarize the benchmark-only lines a patched server prints to stdout, inside a run's timer.
+
+Usage: python3 bench_lines.py START_MS END_MS BENCH_LINES
+
+BENCH_LINES holds the server's SRS_SEQUENCE_GAP, SRS_LOAD_COMMANDS and SRS_DUPLICATE_APPEND lines (rig/run-copy.sh
+takes them from docker logs); each is "<KIND> atMs=<epoch ms> key=value ...". Prints JSON, each part null when the
+server printed none of its lines:
+  sequenceGap       the per-ring, once-a-second samples between START_MS and END_MS pooled: samples, p50, p95
+                    (nearest rank), max and over1024, the share of samples with gap > 1024
+  loadCommands      the last cumulative line at or after START_MS, the timed JVM's totals: loads, transactions,
+                    retriedLoads, started.<command> and failed.<command> counts, and perTransaction, each started
+                    count divided by transactions
+  duplicateAppends  the constructed batches between START_MS and END_MS: batches, appendMs and prewriteMs summed
+Exits non-zero on a line it cannot read. Standard library only.
+"""
+import json
+import math
+import sys
+
+KINDS = ("SRS_SEQUENCE_GAP", "SRS_LOAD_COMMANDS", "SRS_DUPLICATE_APPEND")
+
+
+def parse(line):
+    kind, *pairs = line.split(" ")
+    if kind not in KINDS or not pairs or not pairs[0].startswith("atMs="):
+        sys.exit(f"bench_lines: unreadable line {line[:200]!r}")
+    fields = dict(p.split("=", 1) for p in pairs)
+    return kind, int(fields.pop("atMs")), fields
+
+
+def rank(values, quantile):
+    return values[max(0, math.ceil(quantile * len(values)) - 1)]
+
+
+def main():
+    if len(sys.argv) != 4:
+        sys.exit("usage: bench_lines.py START_MS END_MS BENCH_LINES")
+    start, end = int(sys.argv[1]), int(sys.argv[2])
+    gaps, last_load, duplicates = [], None, []
+    with open(sys.argv[3]) as f:
+        for line in f.read().splitlines():
+            kind, at, fields = parse(line)
+            if kind == "SRS_LOAD_COMMANDS" and at >= start:
+                last_load = fields
+            elif start <= at <= end and kind == "SRS_SEQUENCE_GAP":
+                gaps.append(int(fields["gap"]))
+            elif start <= at <= end and kind == "SRS_DUPLICATE_APPEND":
+                duplicates.append(fields)
+    gap = None
+    if gaps:
+        gaps.sort()
+        gap = {"samples": len(gaps), "p50": rank(gaps, 0.50), "p95": rank(gaps, 0.95), "max": gaps[-1],
+               "over1024": round(sum(1 for g in gaps if g > 1024) / len(gaps), 4)}
+    load = None
+    if last_load is not None:
+        load = {k: int(v) for k, v in last_load.items()}
+        transactions = load["transactions"]
+        load["perTransaction"] = {k.removeprefix("started."): round(v / transactions, 3) if transactions else None
+                                  for k, v in load.items() if k.startswith("started.")}
+    duplicate = None
+    if duplicates:
+        duplicate = {"batches": len(duplicates),
+                     "appendMs": round(sum(float(d["appendMs"]) for d in duplicates), 3),
+                     "prewriteMs": round(sum(float(d["prewriteMs"]) for d in duplicates), 3)}
+    print(json.dumps({"sequenceGap": gap, "loadCommands": load, "duplicateAppends": duplicate}))
+
+
+if __name__ == "__main__":
+    main()

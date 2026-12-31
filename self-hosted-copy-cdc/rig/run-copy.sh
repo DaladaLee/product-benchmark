@@ -13,7 +13,7 @@
 # (srs-timeline.jsonl) and after the replay,
 # the target mongod's write counters around the replay, the resolved plan parallelism and, with PROFILE=1, a
 # profile of the target db.
-# Writes OUT/LABEL/{summary.json,server.json (image, JVM options, JDK),gc-*.log (the server's GC logs),gc.json,srs-store-metrics.json,srs-store.json,srs-evidence.json,srs-timeline.jsonl,plan.json,quiet.json,target-writes.json,await-writes.json,
+# Writes OUT/LABEL/{summary.json,server.json (image, JVM options, JDK),gc-*.log (the server's GC logs),gc.json,srs-store-metrics.json,srs-store.json,bench-lines.txt,bench.json,srs-evidence.json,srs-timeline.jsonl,plan.json,quiet.json,target-writes.json,await-writes.json,
 # verify.json,phases.jsonl,...}; exits 1 when the resolved plan's parallelism and batch are not verified equal to params.env,
 # an SRS ring advanced during the prewrite or by other than BACKLOG during the replay, the server is not ready in time, await-writes times out, verify fails,
 # the store holds no SRS ring or the pipeline has other than one SRS consumer reading COLL only, or the server's SRS
@@ -34,15 +34,19 @@ PIPE=copy_$LABEL SRC_ID=src_$LABEL TGT_ID=tgt_$LABEL SRC_DB=src_$LABEL TGT_DB=tg
 RUN=$OUT/$LABEL
 [ ! -e "$RUN" ] || { echo "run-copy: $RUN already exists" >&2; exit 2; }
 mkdir -p "$RUN"
-# copy_gc: the GC logs of every server JVM this container ran (tapstate/install.sh) into RUN, once. docker cp also reads
-# a stopped container, so the EXIT trap keeps them for a run that fails at any step.
-GC_COPIED=
-copy_gc() {
-  [ -z "$GC_COPIED" ] || return 0
-  GC_COPIED=1
+# copy_server_output: into RUN, once, the GC logs of every server JVM this container ran (tapstate/install.sh) and the
+# benchmark-only lines a patched server prints to stdout (bench-lines.txt, rig/bench_lines.py; empty for an unpatched
+# server). docker cp and docker logs also read a stopped container, so the EXIT trap keeps both for a run that fails
+# at any step.
+SERVER_OUTPUT_COPIED=
+copy_server_output() {
+  [ -z "$SERVER_OUTPUT_COPIED" ] || return 0
+  SERVER_OUTPUT_COPIED=1
   docker cp "$TS_CONTAINER:/var/lib/tapstate/logs" - | tar -x -C "$RUN" --strip-components=1 --wildcards 'logs/gc-*'
+  docker logs "$TS_CONTAINER" 2>&1 | { grep -E '^SRS_(SEQUENCE_GAP|LOAD_COMMANDS|DUPLICATE_APPEND) ' || [ $? = 1 ]; } \
+    > "$RUN/bench-lines.txt"
 }
-trap 'copy_gc || echo "run-copy: could not copy the GC logs into $RUN" >&2' EXIT
+trap 'copy_server_output || echo "run-copy: could not copy the server output into $RUN" >&2' EXIT
 WORKLOAD="--seed $SEED --initial $INITIAL --backlog $BACKLOG --insert-ratio $INSERT_RATIO --update-fields $UPDATE_FIELDS"
 WORKLOAD="$WORKLOAD --write-concern $WRITE_CONCERN --journal $JOURNAL"
 
@@ -305,9 +309,10 @@ mongo "$TARGET_URI" "const b = $BEFORE; const a = $AFTER; const delta = {};
 
 srs_evidence "$SRS_AFTER_REPLAY" > /dev/null
 
-# The GC pauses inside the timer (gc.json).
-copy_gc
+# The GC pauses (gc.json) and the benchmark-only lines (bench.json) inside the timer.
+copy_server_output
 (cd "$RUN" && python3 "$HERE/gc_summary.py" "$START_MS" "$MATCH_MS" gc-*.log) > "$RUN/gc.json"
+python3 "$HERE/bench_lines.py" "$START_MS" "$MATCH_MS" "$RUN/bench-lines.txt" > "$RUN/bench.json"
 
 # Phase bounds: the load, the untimed prewrite and the timed start + replay (server start -> await-writes first match).
 write_phases "$RUN" load prewrite
@@ -329,7 +334,7 @@ cat > "$RUN/summary.json" <<EOF
  "readyToResumeMs": $((RESUME_MS - READY_MS)), "resumeToMatchMs": $((MATCH_MS - RESUME_MS)),
  "timerEnd": "await-writes.json firstMatchEpochMs", "awaitWrites": $(cat "$RUN/await-writes.json"),
  "verify": "$VERIFY", "verifyNote": $COUNTER_NOTE, "srsOk": $SRS_OK, "srsEvidence": "srs-evidence.json",
- "gc": $(cat "$RUN/gc.json"), "srsStore": $(cat "$RUN/srs-store.json"),
+ "gc": $(cat "$RUN/gc.json"), "srsStore": $(cat "$RUN/srs-store.json"), "bench": $(cat "$RUN/bench.json"),
  "parallelism": {"status": "verified", "sink": $SINK_PARALLELISM, "sinkBatch": $SINK_BATCH, "source": $SOURCE_PARALLELISM,
    "sourceBatch": $SOURCE_BATCH, "sourceTemplate": "$SOURCE_TEMPLATE"},
  "targetWrites": $(cat "$RUN/target-writes.json")}
