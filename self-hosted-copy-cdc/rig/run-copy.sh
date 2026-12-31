@@ -49,8 +49,8 @@ copy_server_output() {
     || { echo "run-copy: could not copy the GC logs into $RUN" >&2; rc=1; }
   # The patches print to the server's stdout; its stderr is left out.
   if ! docker logs "$TS_CONTAINER" > "$RUN/server-stdout.tmp" 2> /dev/null \
-      || ! { grep -E '^SRS_(SEQUENCE_GAP|LOAD_COMMANDS|DUPLICATE_APPEND) ' "$RUN/server-stdout.tmp" || [ $? = 1 ]; } \
-        > "$RUN/bench-lines.txt"; then
+      || ! { grep -E '^SRS_(SEQUENCE_GAP|LOAD_COMMANDS|READ_DURABLE|DUPLICATE_APPEND) ' "$RUN/server-stdout.tmp" \
+          || [ $? = 1 ]; } > "$RUN/bench-lines.txt"; then
     echo "run-copy: could not read the server's stdout into $RUN/bench-lines.txt" >&2; rc=1
   fi
   rm -f "$RUN/server-stdout.tmp"

@@ -3,15 +3,17 @@
 
 Usage: python3 bench_lines.py START_MS END_MS BENCH_LINES
 
-BENCH_LINES holds the server's SRS_SEQUENCE_GAP, SRS_LOAD_COMMANDS and SRS_DUPLICATE_APPEND lines (rig/run-copy.sh
-takes them from docker logs); each is "<KIND> atMs=<epoch ms> key=value ...". Prints JSON, each part null when none
-of its lines fall in its window:
+BENCH_LINES holds the server's SRS_SEQUENCE_GAP, SRS_LOAD_COMMANDS, SRS_READ_DURABLE and SRS_DUPLICATE_APPEND lines
+(rig/run-copy.sh takes them from docker logs); each is "<KIND> atMs=<epoch ms> key=value ...". Prints JSON, each part
+null when none of its lines fall in its window:
   sequenceGap       the per-ring, once-a-second samples between START_MS and END_MS pooled: samples, p50, p95
                     (nearest rank), max and over1024, the share of samples with gap > 1024
   loadCommands      the last cumulative line at or after START_MS: the timed JVM's totals from its start to when the
                     lines were copied (no read back follows the replay): loads, transactions, retriedLoads,
                     started.<command> and failed.<command> counts, and perTransaction, each started count divided by
                     transactions
+  readDurable       the last cumulative SRS_READ_DURABLE line at or after START_MS, same window: batches, the
+                    readBatch calls of SrsRingReader.readDurable, and records, what they returned
   duplicateAppends  the constructed batches between START_MS and END_MS: batches, appendMs and prewriteMs summed
 Exits non-zero on a line it cannot read. Standard library only.
 """
@@ -19,7 +21,7 @@ import json
 import math
 import sys
 
-KINDS = ("SRS_SEQUENCE_GAP", "SRS_LOAD_COMMANDS", "SRS_DUPLICATE_APPEND")
+KINDS = ("SRS_SEQUENCE_GAP", "SRS_LOAD_COMMANDS", "SRS_READ_DURABLE", "SRS_DUPLICATE_APPEND")
 
 
 def parse(line):
@@ -38,7 +40,7 @@ def main():
     if len(sys.argv) != 4:
         sys.exit("usage: bench_lines.py START_MS END_MS BENCH_LINES")
     start, end = int(sys.argv[1]), int(sys.argv[2])
-    gaps, last_load, duplicates = [], None, []
+    gaps, last_load, last_durable, duplicates = [], None, None, []
     with open(sys.argv[3]) as f:
         for line in f.read().splitlines():
             try:
@@ -47,6 +49,8 @@ def main():
                 sys.exit(f"bench_lines: unreadable line {line[:200]!r}")
             if kind == "SRS_LOAD_COMMANDS" and at >= start:
                 last_load = fields
+            elif kind == "SRS_READ_DURABLE" and at >= start:
+                last_durable = {k: int(v) for k, v in fields.items()}
             elif start <= at <= end and kind == "SRS_SEQUENCE_GAP":
                 gaps.append(int(fields["gap"]))  # a missing field fails the run with a KeyError naming it
             elif start <= at <= end and kind == "SRS_DUPLICATE_APPEND":
@@ -67,7 +71,8 @@ def main():
         duplicate = {"batches": len(duplicates),
                      "appendMs": round(sum(float(d["appendMs"]) for d in duplicates), 3),
                      "prewriteMs": round(sum(float(d["prewriteMs"]) for d in duplicates), 3)}
-    print(json.dumps({"sequenceGap": gap, "loadCommands": load, "duplicateAppends": duplicate}))
+    print(json.dumps({"sequenceGap": gap, "loadCommands": load, "readDurable": last_durable,
+                      "duplicateAppends": duplicate}))
 
 
 if __name__ == "__main__":
