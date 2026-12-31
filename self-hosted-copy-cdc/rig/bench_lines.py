@@ -4,13 +4,14 @@
 Usage: python3 bench_lines.py START_MS END_MS BENCH_LINES
 
 BENCH_LINES holds the server's SRS_SEQUENCE_GAP, SRS_LOAD_COMMANDS and SRS_DUPLICATE_APPEND lines (rig/run-copy.sh
-takes them from docker logs); each is "<KIND> atMs=<epoch ms> key=value ...". Prints JSON, each part null when the
-server printed none of its lines:
+takes them from docker logs); each is "<KIND> atMs=<epoch ms> key=value ...". Prints JSON, each part null when none
+of its lines fall in its window:
   sequenceGap       the per-ring, once-a-second samples between START_MS and END_MS pooled: samples, p50, p95
                     (nearest rank), max and over1024, the share of samples with gap > 1024
-  loadCommands      the last cumulative line at or after START_MS, the timed JVM's totals: loads, transactions,
-                    retriedLoads, started.<command> and failed.<command> counts, and perTransaction, each started
-                    count divided by transactions
+  loadCommands      the last cumulative line at or after START_MS: the timed JVM's totals from its start to when the
+                    lines were copied (no read back follows the replay): loads, transactions, retriedLoads,
+                    started.<command> and failed.<command> counts, and perTransaction, each started count divided by
+                    transactions
   duplicateAppends  the constructed batches between START_MS and END_MS: batches, appendMs and prewriteMs summed
 Exits non-zero on a line it cannot read. Standard library only.
 """
@@ -23,7 +24,7 @@ KINDS = ("SRS_SEQUENCE_GAP", "SRS_LOAD_COMMANDS", "SRS_DUPLICATE_APPEND")
 
 def parse(line):
     kind, *pairs = line.split(" ")
-    if kind not in KINDS or not pairs or not pairs[0].startswith("atMs="):
+    if kind not in KINDS or not pairs or not pairs[0].startswith("atMs=") or not all("=" in p for p in pairs):
         sys.exit(f"bench_lines: unreadable line {line[:200]!r}")
     fields = dict(p.split("=", 1) for p in pairs)
     return kind, int(fields.pop("atMs")), fields
@@ -40,11 +41,14 @@ def main():
     gaps, last_load, duplicates = [], None, []
     with open(sys.argv[3]) as f:
         for line in f.read().splitlines():
-            kind, at, fields = parse(line)
+            try:
+                kind, at, fields = parse(line)
+            except ValueError:
+                sys.exit(f"bench_lines: unreadable line {line[:200]!r}")
             if kind == "SRS_LOAD_COMMANDS" and at >= start:
                 last_load = fields
             elif start <= at <= end and kind == "SRS_SEQUENCE_GAP":
-                gaps.append(int(fields["gap"]))
+                gaps.append(int(fields["gap"]))  # a missing field fails the run with a KeyError naming it
             elif start <= at <= end and kind == "SRS_DUPLICATE_APPEND":
                 duplicates.append(fields)
     gap = None
@@ -56,7 +60,7 @@ def main():
     if last_load is not None:
         load = {k: int(v) for k, v in last_load.items()}
         transactions = load["transactions"]
-        load["perTransaction"] = {k.removeprefix("started."): round(v / transactions, 3) if transactions else None
+        load["perTransaction"] = {k[len("started."):]: round(v / transactions, 3) if transactions else None
                                   for k, v in load.items() if k.startswith("started.")}
     duplicate = None
     if duplicates:

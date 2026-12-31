@@ -17,7 +17,8 @@
 # verify.json,phases.jsonl,...}; exits 1 when the resolved plan's parallelism and batch are not verified equal to params.env,
 # an SRS ring advanced during the prewrite or by other than BACKLOG during the replay, the server is not ready in time, await-writes times out, verify fails,
 # the store holds no SRS ring or the pipeline has other than one SRS consumer reading COLL only, or the server's SRS
-# store metrics are missing or unreadable after the replay, or the pipeline is not RUNNING when they are read.
+# store metrics are missing or unreadable after the replay, the pipeline is not RUNNING when they are read, or the GC
+# logs or the server's benchmark-only lines cannot be copied or read.
 # Environment: SOURCE_URI, STORE_URI, TARGET_URI, TAPSTATE_API, TAPSTATE_CREDS, OUT, MONGOSH
 #   (see rig/params.env); COPYBENCH (default: java $COPYBENCH_JAVA_OPTS -jar <this repo>/harness/target/copybench.jar);
 #   PROFILE=1; TAPSTATE_CONTAINER (default copybench-ts, the name rig/reset-runtime.sh installs).
@@ -38,15 +39,24 @@ mkdir -p "$RUN"
 # benchmark-only lines a patched server prints to stdout (bench-lines.txt, rig/bench_lines.py; empty for an unpatched
 # server). docker cp and docker logs also read a stopped container, so the EXIT trap keeps both for a run that fails
 # at any step.
+# Each step runs and reports on its own, because errexit does not hold inside a function called from the trap's ||.
 SERVER_OUTPUT_COPIED=
 copy_server_output() {
   [ -z "$SERVER_OUTPUT_COPIED" ] || return 0
   SERVER_OUTPUT_COPIED=1
-  docker cp "$TS_CONTAINER:/var/lib/tapstate/logs" - | tar -x -C "$RUN" --strip-components=1 --wildcards 'logs/gc-*'
-  docker logs "$TS_CONTAINER" 2>&1 | { grep -E '^SRS_(SEQUENCE_GAP|LOAD_COMMANDS|DUPLICATE_APPEND) ' || [ $? = 1 ]; } \
-    > "$RUN/bench-lines.txt"
+  rc=0
+  docker cp "$TS_CONTAINER:/var/lib/tapstate/logs" - | tar -x -C "$RUN" --strip-components=1 --wildcards 'logs/gc-*' \
+    || { echo "run-copy: could not copy the GC logs into $RUN" >&2; rc=1; }
+  # The patches print to the server's stdout; its stderr is left out.
+  if ! docker logs "$TS_CONTAINER" > "$RUN/server-stdout.tmp" 2> /dev/null \
+      || ! { grep -E '^SRS_(SEQUENCE_GAP|LOAD_COMMANDS|DUPLICATE_APPEND) ' "$RUN/server-stdout.tmp" || [ $? = 1 ]; } \
+        > "$RUN/bench-lines.txt"; then
+    echo "run-copy: could not read the server's stdout into $RUN/bench-lines.txt" >&2; rc=1
+  fi
+  rm -f "$RUN/server-stdout.tmp"
+  return "$rc"
 }
-trap 'copy_server_output || echo "run-copy: could not copy the server output into $RUN" >&2' EXIT
+trap 'copy_server_output || true' EXIT
 WORKLOAD="--seed $SEED --initial $INITIAL --backlog $BACKLOG --insert-ratio $INSERT_RATIO --update-fields $UPDATE_FIELDS"
 WORKLOAD="$WORKLOAD --write-concern $WRITE_CONCERN --journal $JOURNAL"
 
@@ -310,7 +320,7 @@ mongo "$TARGET_URI" "const b = $BEFORE; const a = $AFTER; const delta = {};
 srs_evidence "$SRS_AFTER_REPLAY" > /dev/null
 
 # The GC pauses (gc.json) and the benchmark-only lines (bench.json) inside the timer.
-copy_server_output
+copy_server_output || exit 1
 (cd "$RUN" && python3 "$HERE/gc_summary.py" "$START_MS" "$MATCH_MS" gc-*.log) > "$RUN/gc.json"
 python3 "$HERE/bench_lines.py" "$START_MS" "$MATCH_MS" "$RUN/bench-lines.txt" > "$RUN/bench.json"
 
