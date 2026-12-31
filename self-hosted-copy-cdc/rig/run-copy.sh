@@ -13,7 +13,7 @@
 # (srs-timeline.jsonl) and after the replay,
 # the target mongod's write counters around the replay, the resolved plan parallelism and, with PROFILE=1, a
 # profile of the target db.
-# Writes OUT/LABEL/{summary.json,server.json (image, JVM options, JDK),gc-*.log (the server's GC logs),gc.json,srs-evidence.json,srs-timeline.jsonl,plan.json,quiet.json,target-writes.json,await-writes.json,
+# Writes OUT/LABEL/{summary.json,server.json (image, JVM options, JDK),gc-*.log (the server's GC logs),gc.json,srs-store-metrics.json,srs-store.json,srs-evidence.json,srs-timeline.jsonl,plan.json,quiet.json,target-writes.json,await-writes.json,
 # verify.json,phases.jsonl,...}; exits 1 when the resolved plan's parallelism and batch are not verified equal to params.env,
 # an SRS ring advanced during the prewrite or by other than BACKLOG during the replay, the server is not ready in time, await-writes times out, verify fails,
 # the store holds no SRS ring or the pipeline has other than one SRS consumer reading COLL only.
@@ -265,6 +265,22 @@ wait "$AWAIT_PID" || AWAIT_RC=$?
 MATCH_MS=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["firstMatchEpochMs"])' "$RUN/await-writes.json")
 AFTER=$(mongo "$TARGET_URI" "$(counters "$TGT_DB.$COLL")")
 SRS_AFTER_REPLAY=$(srs_bounds)
+# The server's SRS store metrics (rig/srs_store_metrics.py), read while the pipeline still runs from an observation
+# taken after the replay ended: the raw response in srs-store-metrics.json, the summary in srs-store.json. Missing
+# facts fail the run once METRICS_TIMEOUT_S has passed.
+METRICS_DEADLINE=$(( $(now_ms) + METRICS_TIMEOUT_S * 1000 ))
+while :; do
+  api GET "/api/pipelines/$PIPE/metrics" > "$RUN/srs-store-metrics.json"
+  MRC=0
+  python3 "$HERE/srs_store_metrics.py" "$MATCH_MS" "$RUN/srs-store-metrics.json" > "$RUN/srs-store.json" || MRC=$?
+  [ "$MRC" = 3 ] || break
+  [ "$(now_ms)" -le "$METRICS_DEADLINE" ] \
+    || { echo "run-copy: no SRS store metrics observed after the replay in $METRICS_TIMEOUT_S s: $(cat "$RUN/srs-store.json")" >&2; exit 1; }
+  sleep 1
+done
+[ "$MRC" = 0 ] || { echo "run-copy: unreadable SRS store metrics, see $RUN/srs-store-metrics.json" >&2; exit 1; }
+api GET "/api/pipelines/$PIPE/status" | grep -q '"state":"RUNNING"' \
+  || { echo "run-copy: pipeline $PIPE was not RUNNING when its SRS store metrics were read" >&2; exit 1; }
 RC=0
 copybench verify "$TGT_URI" "$TGT_DB" verify.json || RC=$?
 
@@ -310,7 +326,7 @@ cat > "$RUN/summary.json" <<EOF
  "readyToResumeMs": $((RESUME_MS - READY_MS)), "resumeToMatchMs": $((MATCH_MS - RESUME_MS)),
  "timerEnd": "await-writes.json firstMatchEpochMs", "awaitWrites": $(cat "$RUN/await-writes.json"),
  "verify": "$VERIFY", "verifyNote": $COUNTER_NOTE, "srsOk": $SRS_OK, "srsEvidence": "srs-evidence.json",
- "gc": $(cat "$RUN/gc.json"),
+ "gc": $(cat "$RUN/gc.json"), "srsStore": $(cat "$RUN/srs-store.json"),
  "parallelism": {"status": "verified", "sink": $SINK_PARALLELISM, "sinkBatch": $SINK_BATCH, "source": $SOURCE_PARALLELISM,
    "sourceBatch": $SOURCE_BATCH, "sourceTemplate": "$SOURCE_TEMPLATE"},
  "targetWrites": $(cat "$RUN/target-writes.json")}
