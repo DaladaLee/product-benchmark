@@ -16,7 +16,8 @@
 # Writes OUT/LABEL/{summary.json,server.json (image, JVM options, JDK),gc-*.log (the server's GC logs),gc.json,srs-store-metrics.json,srs-store.json,srs-evidence.json,srs-timeline.jsonl,plan.json,quiet.json,target-writes.json,await-writes.json,
 # verify.json,phases.jsonl,...}; exits 1 when the resolved plan's parallelism and batch are not verified equal to params.env,
 # an SRS ring advanced during the prewrite or by other than BACKLOG during the replay, the server is not ready in time, await-writes times out, verify fails,
-# the store holds no SRS ring or the pipeline has other than one SRS consumer reading COLL only.
+# the store holds no SRS ring or the pipeline has other than one SRS consumer reading COLL only, or the server's SRS
+# store metrics are missing or unreadable after the replay, or the pipeline is not RUNNING when they are read.
 # Environment: SOURCE_URI, STORE_URI, TARGET_URI, TAPSTATE_API, TAPSTATE_CREDS, OUT, MONGOSH
 #   (see rig/params.env); COPYBENCH (default: java $COPYBENCH_JAVA_OPTS -jar <this repo>/harness/target/copybench.jar);
 #   PROFILE=1; TAPSTATE_CONTAINER (default copybench-ts, the name rig/reset-runtime.sh installs).
@@ -266,13 +267,15 @@ MATCH_MS=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["firs
 AFTER=$(mongo "$TARGET_URI" "$(counters "$TGT_DB.$COLL")")
 SRS_AFTER_REPLAY=$(srs_bounds)
 # The server's SRS store metrics (rig/srs_store_metrics.py), read while the pipeline still runs from an observation
-# taken after the replay ended: the raw response in srs-store-metrics.json, the summary in srs-store.json. Missing
-# facts fail the run once METRICS_TIMEOUT_S has passed.
+# stamped METRICS_COLLECTION_MS after the replay ended, so that its metrics collection followed the replay (rig/params.env):
+# the raw response in srs-store-metrics.json, the summary in srs-store.json. Missing facts fail the run once
+# METRICS_TIMEOUT_S has passed.
 METRICS_DEADLINE=$(( $(now_ms) + METRICS_TIMEOUT_S * 1000 ))
 while :; do
   api GET "/api/pipelines/$PIPE/metrics" > "$RUN/srs-store-metrics.json"
   MRC=0
-  python3 "$HERE/srs_store_metrics.py" "$MATCH_MS" "$RUN/srs-store-metrics.json" > "$RUN/srs-store.json" || MRC=$?
+  python3 "$HERE/srs_store_metrics.py" "$((MATCH_MS + METRICS_COLLECTION_MS))" "$RUN/srs-store-metrics.json" \
+    > "$RUN/srs-store.json" || MRC=$?
   [ "$MRC" = 3 ] || break
   [ "$(now_ms)" -le "$METRICS_DEADLINE" ] \
     || { echo "run-copy: no SRS store metrics observed after the replay in $METRICS_TIMEOUT_S s: $(cat "$RUN/srs-store.json")" >&2; exit 1; }

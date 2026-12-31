@@ -250,12 +250,13 @@ number of GC pauses logged inside the timer (server start to the first match) an
 (`timer.pauses`, `timer.pauseMs`).
 
 After the first match and while the pipeline still runs, `run-copy.sh` reads `GET /api/pipelines/<id>/metrics` until
-an observation taken after the match holds the server's SRS store facts (`tapstate.pipeline.srs.store.loads`,
+an observation stamped at least `METRICS_COLLECTION_MS` after the match (an observation carries Hazelcast's last
+metrics collection, taken every 5 s) holds the server's SRS store facts (`tapstate.pipeline.srs.store.loads`,
 `.load.time`, `.load.round_trips`, `.append.duration`), for at most `METRICS_TIMEOUT_S` (`rig/params.env`), and fails
 the run without them. It saves the response as `srs-store-metrics.json`; `srs-store.json`, which
 [`rig/srs_store_metrics.py`](rig/srs_store_metrics.py) writes and `summary.json` repeats under `srsStore`, holds per
 ring the load count and time and, for both histograms, count, sum and p50/p95/p99 (the upper bound of the bucket
-holding that rank).
+holding that rank, `null` above the last bound).
 
 Every run directory also gets `env.json`, written by `run-on-cluster.sh` before the first reset: `imageTarball`
 (`file` and `sha256` of the `TAPSTATE_TARBALL` in `ARTIFACTS`, `sha256` `null` when the file is absent) and, under

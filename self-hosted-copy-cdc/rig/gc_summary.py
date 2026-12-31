@@ -6,10 +6,11 @@ Usage: python3 gc_summary.py START_MS END_MS GC_LOG...
 The logs are written with -Xlog:gc:file=...:time,uptime:filecount=0 (tapstate/install.sh), so every line starts
 with [<ISO-8601 time>][<uptime>]. A pause is a line "GC(<id>) Pause ... <duration>ms", which G1, Parallel, Serial and
 Shenandoah log under the gc tag; its time is when it was logged, at its end. ZGC logs its pauses under gc,phases
-only, so a log of a ZGC JVM is refused rather than read as one without pauses. Prints JSON: the log files, and the number and total milliseconds of the pauses logged between START_MS and
-END_MS (epoch milliseconds, both included). Exits non-zero on a line whose decorations it cannot read, so a changed
-log format fails instead of counting nothing; only a last line without its newline, which the running server may
-still be writing, is skipped. Standard library only.
+only, so a log of a ZGC JVM is refused rather than read as one without pauses. Prints JSON: the log files, and the
+number and total milliseconds of the pauses logged between START_MS and END_MS (epoch milliseconds, both included).
+Exits non-zero on a line whose decorations it cannot read, so a changed log format fails instead of counting nothing;
+only a last line without its newline, which the running server may still be writing, is skipped. Standard library
+only.
 """
 import datetime
 import json
