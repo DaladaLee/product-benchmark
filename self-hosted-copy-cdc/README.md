@@ -244,7 +244,8 @@ to that commit, which `run-on-cluster.sh` then expects as the image's revision l
 Every B run writes `server.json` into its run directory: `imageId`, `imageTag`, `baseRevision` (the revision
 label), `patchedCommit` (`null` without the label), `javaToolOptions` (as set in the running container) and
 `javaVersion` (the container's `java -version`). It also gets the server's GC logs, one `gc-<JVM start time>.log` per
-server JVM start (the install, a restart the install may need, and the timed restart), and `gc.json`, which
+server JVM start (the install, a restart the install may need, and the timed restart), copied also when the run
+fails, and `gc.json`, which
 [`rig/gc_summary.py`](rig/gc_summary.py) writes and `summary.json` repeats under `gc`: the number of GC pauses logged
 inside the timer (server start to the first match) and their total in milliseconds (`timer.pauses`, `timer.pauseMs`).
 

@@ -33,6 +33,15 @@ PIPE=copy_$LABEL SRC_ID=src_$LABEL TGT_ID=tgt_$LABEL SRC_DB=src_$LABEL TGT_DB=tg
 RUN=$OUT/$LABEL
 [ ! -e "$RUN" ] || { echo "run-copy: $RUN already exists" >&2; exit 2; }
 mkdir -p "$RUN"
+# copy_gc: the GC logs of every server JVM this container ran (tapstate/install.sh) into RUN, once. docker cp also reads
+# a stopped container, so the EXIT trap keeps them for a run that fails at any step.
+GC_COPIED=
+copy_gc() {
+  [ -z "$GC_COPIED" ] || return 0
+  GC_COPIED=1
+  docker cp "$TS_CONTAINER:/var/lib/tapstate/logs" - | tar -x -C "$RUN" --strip-components=1 --wildcards 'logs/gc-*'
+}
+trap 'copy_gc || echo "run-copy: could not copy the GC logs into $RUN" >&2' EXIT
 WORKLOAD="--seed $SEED --initial $INITIAL --backlog $BACKLOG --insert-ratio $INSERT_RATIO --update-fields $UPDATE_FIELDS"
 WORKLOAD="$WORKLOAD --write-concern $WRITE_CONCERN --journal $JOURNAL"
 
@@ -277,12 +286,9 @@ mongo "$TARGET_URI" "const b = $BEFORE; const a = $AFTER; const delta = {};
 
 srs_evidence "$SRS_AFTER_REPLAY" > /dev/null
 
-# The GC logs of every server JVM this container ran (tapstate/install.sh), and the pauses inside the timer (gc.json).
-GC_DIR=/var/lib/tapstate/logs
-GC_FILES=$(docker exec "$TS_CONTAINER" sh -c "cd $GC_DIR && ls gc-*")
-for f in $GC_FILES; do docker cp "$TS_CONTAINER:$GC_DIR/$f" "$RUN/$f" > /dev/null; done
-# shellcheck disable=SC2086
-(cd "$RUN" && python3 "$HERE/gc_summary.py" "$START_MS" "$MATCH_MS" $GC_FILES) > "$RUN/gc.json"
+# The GC pauses inside the timer (gc.json).
+copy_gc
+(cd "$RUN" && python3 "$HERE/gc_summary.py" "$START_MS" "$MATCH_MS" gc-*.log) > "$RUN/gc.json"
 
 # Phase bounds: the load, the untimed prewrite and the timed start + replay (server start -> await-writes first match).
 write_phases "$RUN" load prewrite
