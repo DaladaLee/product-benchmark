@@ -13,12 +13,12 @@
 # (srs-timeline.jsonl) and after the replay,
 # the target mongod's write counters around the replay, the resolved plan parallelism and, with PROFILE=1, a
 # profile of the target db.
-# Writes OUT/LABEL/{summary.json,server.json (image, JVM options, JDK),gc-*.log (the server's GC logs),gc.json,srs-store-metrics.json,srs-store.json,bench-lines.txt,bench.json,srs-evidence.json,srs-timeline.jsonl,plan.json,quiet.json,target-writes.json,await-writes.json,
+# Writes OUT/LABEL/{summary.json,server.json (image, JVM options, JDK),gc-*.log (the server's GC logs),gc.json,server.log.gz (the server's full stdout and stderr),srs-store-metrics.json,srs-store.json,bench-lines.txt,bench.json,srs-evidence.json,srs-timeline.jsonl,plan.json,quiet.json,target-writes.json,await-writes.json,
 # verify.json,phases.jsonl,...}; exits 1 when the resolved plan's parallelism and batch are not verified equal to params.env,
 # an SRS ring advanced during the prewrite or by other than BACKLOG during the replay, the server is not ready in time, await-writes times out, verify fails,
 # the store holds no SRS ring or the pipeline has other than one SRS consumer reading COLL only, or the server's SRS
 # store metrics are missing or unreadable after the replay, the pipeline is not RUNNING when they are read, or the GC
-# logs or the server's benchmark-only lines cannot be copied or read.
+# logs, the server's full output or its benchmark-only lines cannot be copied or read.
 # Environment: SOURCE_URI, STORE_URI, TARGET_URI, TAPSTATE_API, TAPSTATE_CREDS, OUT, MONGOSH
 #   (see rig/params.env); COPYBENCH (default: java $COPYBENCH_JAVA_OPTS -jar <this repo>/harness/target/copybench.jar);
 #   PROFILE=1; TAPSTATE_CONTAINER (default copybench-ts, the name rig/reset-runtime.sh installs).
@@ -35,10 +35,10 @@ PIPE=copy_$LABEL SRC_ID=src_$LABEL TGT_ID=tgt_$LABEL SRC_DB=src_$LABEL TGT_DB=tg
 RUN=$OUT/$LABEL
 [ ! -e "$RUN" ] || { echo "run-copy: $RUN already exists" >&2; exit 2; }
 mkdir -p "$RUN"
-# copy_server_output: into RUN, once, the GC logs of every server JVM this container ran (tapstate/install.sh) and the
-# benchmark-only lines a patched server prints to stdout (bench-lines.txt, rig/bench_lines.py; empty for an unpatched
-# server). docker cp and docker logs also read a stopped container, so the EXIT trap keeps both for a run that fails
-# at any step.
+# copy_server_output: into RUN, once, the GC logs of every server JVM this container ran (tapstate/install.sh), the
+# container's full stdout and stderr across those JVMs (server.log.gz) and the benchmark-only lines a patched server
+# prints to stdout (bench-lines.txt, rig/bench_lines.py; empty for an unpatched server). docker cp and docker logs also
+# read a stopped container, so the EXIT trap keeps all three for a run that fails at any step.
 # Each step runs and reports on its own, because errexit does not hold inside a function called from the trap's ||.
 SERVER_OUTPUT_COPIED=
 copy_server_output() {
@@ -47,6 +47,8 @@ copy_server_output() {
   rc=0
   docker cp "$TS_CONTAINER:/var/lib/tapstate/logs" - | tar -x -C "$RUN" --strip-components=1 --wildcards 'logs/gc-*' \
     || { echo "run-copy: could not copy the GC logs into $RUN" >&2; rc=1; }
+  docker logs "$TS_CONTAINER" > "$RUN/server.log" 2>&1 && gzip "$RUN/server.log" \
+    || { echo "run-copy: could not write the server's full output into $RUN/server.log.gz" >&2; rc=1; }
   # The patches print to the server's stdout; its stderr is left out.
   if ! docker logs "$TS_CONTAINER" > "$RUN/server-stdout.tmp" 2> /dev/null \
       || ! { grep -E '^SRS_(SEQUENCE_GAP|LOAD_COMMANDS|READ_DURABLE|DUPLICATE_APPEND|FORCED_OVERWRITE) ' "$RUN/server-stdout.tmp" \

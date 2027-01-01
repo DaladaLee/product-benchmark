@@ -247,7 +247,8 @@ label), `patchedCommit` (`null` without the label), `javaToolOptions` (as set in
 server JVM start (the install, a restart the install may need, and the timed restart), copied also when the run
 fails, and `gc.json`, which [`rig/gc_summary.py`](rig/gc_summary.py) writes and `summary.json` repeats under `gc`: the
 number of GC pauses logged inside the timer (server start to the first match) and their total in milliseconds
-(`timer.pauses`, `timer.pauseMs`).
+(`timer.pauses`, `timer.pauseMs`). `server.log.gz` holds the container's full `docker logs`, stdout and stderr of every
+server JVM it ran, also kept when the run fails.
 
 After the first match and while the pipeline still runs, `run-copy.sh` reads `GET /api/pipelines/<id>/metrics` until
 an observation stamped at least `METRICS_COLLECTION_MS` after the match (an observation carries Hazelcast's last
