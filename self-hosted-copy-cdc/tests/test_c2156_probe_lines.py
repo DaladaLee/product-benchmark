@@ -25,11 +25,12 @@ TIMED = [
 ]
 
 
-def run(lines, start=1000, exact_reads=2):
+def run(lines, start=1000, exact_reads=2, batch_reads=8):
     with tempfile.TemporaryDirectory() as d:
         summary, srs = os.path.join(d, "summary.json"), os.path.join(d, "srs-lines.txt")
         with open(summary, "w") as f:
-            json.dump({"startEpochMs": start, "srsStore": {"total": {"readAhead": {"exactReads": exact_reads}}}}, f)
+            json.dump({"startEpochMs": start, "srsStore": {"total": {"readAhead": {"exactReads": exact_reads,
+                                                                              "batchReads": batch_reads}}}}, f)
         with open(srs, "w") as f:
             f.write("".join(l + "\n" for l in lines))
         r = subprocess.run([sys.executable, "-I", SCRIPT, summary, srs], capture_output=True, text=True)
@@ -82,10 +83,19 @@ class ProbeLinesTest(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIn("kind=exact line present", err)
 
-    def test_read_ahead_kind_required(self):
+    def test_read_ahead_kind_exactly_with_the_products_batch_reads(self):
         rc, err = run(without(BEFORE + TIMED, "SRS_LOAD_COMMANDS_KIND atMs=1500 kind=readAhead"))
         self.assertEqual(rc, 1)
-        self.assertIn("kind=readAhead", err)
+        self.assertIn("kind=readAhead line missing", err)
+        rc, err = run(BEFORE + TIMED, batch_reads=0)
+        self.assertEqual(rc, 1)
+        self.assertIn("kind=readAhead line present", err)
+
+    def test_no_load_command_line_when_nothing_was_read_from_the_store(self):
+        # V4 under stress: the reader stays inside the ring, so neither kind is ever printed.
+        rc, out = run(without(BEFORE + TIMED, "SRS_LOAD_COMMANDS_KIND"), exact_reads=0, batch_reads=0)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(out["loadCommandsByKind"], {})
 
     def test_probe_line_without_a_metric_field_fails(self):
         lines = [l.replace(" writeCheckNanos=100000", "") for l in BEFORE + TIMED]
