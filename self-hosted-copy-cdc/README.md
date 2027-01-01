@@ -255,8 +255,13 @@ metrics collection, taken every 5 s) holds the server's SRS store facts (`tapsta
 `.load.time`, `.load.round_trips`, `.append.duration`), for at most `METRICS_TIMEOUT_S` (`rig/params.env`), and fails
 the run without them. It saves the response as `srs-store-metrics.json`; `srs-store.json`, which
 [`rig/srs_store_metrics.py`](rig/srs_store_metrics.py) writes and `summary.json` repeats under `srsStore`, holds per
-ring the load count and time and, for both histograms, count, sum and p50/p95/p99 (the upper bound of the bucket
-holding that rank, `null` above the last bound).
+ring the load count and time, for both histograms count, sum, mean and p50/p95/p99 (the upper bound of the bucket
+holding that rank, `null` above the last bound; the round trips also with their buckets), the partition thread's wait
+on the store (`partitionWaitMs`: load time plus the summed append durations) and, for a build that reads ahead, the
+`.read_ahead.*` facts (`readAhead`, `null` without them: hits, records, served and their fraction, unused payload
+bytes, invalidations by cause, the batch reads' histogram, the reads that did not read ahead, and the batch's payload
+bytes at the observation), and under `total` the counts summed over the rings. `tests/` holds the parsers' tests:
+`python3 -m unittest discover -s tests` from this directory.
 
 A server built with the benchmark-only counter and duplicate patches also prints `SRS_SEQUENCE_GAP` (once a second per
 ring: `tail`, `next`, `gap`), `SRS_LOAD_COMMANDS` and `SRS_READ_DURABLE` (every 5 s while they change, the JVM's
