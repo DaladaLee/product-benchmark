@@ -194,6 +194,9 @@ echo "run-copy: snapshot phase drained, the pipeline read the $DRAIN_EVENTS SRS 
 # effective parallelism and batch.maxRecords (PipelineObservationApiTest at 1b8c0e08). The run's plan is fixed
 # by the same pipeline config the resume runs on. The plan must hold exactly the source node src_<label> and the
 # sink node serve.output, each with the effective parallelism and batch of params.env; anything else fails the run.
+# An access token expires 15 minutes after its login (accessExpiresAt), so each API use after a long wait (here the
+# snapshot and its drain, below the replay) logs in again.
+TOKEN=$(login) || { echo "run-copy: login after the snapshot returned no token" >&2; exit 1; }
 api GET "/api/pipelines/$PIPE/status" > "$RUN/plan.json"
 python3 - "$RUN/plan.json" "$SRC_ID" "$SOURCE_PARALLELISM" "$SOURCE_BATCH" "$SINK_PARALLELISM" "$SINK_BATCH" <<'EOF' || {
 import json, sys
@@ -284,6 +287,7 @@ SRS_AFTER_REPLAY=$(srs_bounds)
 # stamped METRICS_COLLECTION_MS after the replay ended, so that its metrics collection followed the replay (rig/params.env):
 # the raw response in srs-store-metrics.json, the summary in srs-store.json. Missing facts fail the run once
 # METRICS_TIMEOUT_S has passed.
+TOKEN=$(login) || { echo "run-copy: login after the replay returned no token" >&2; exit 1; }
 METRICS_DEADLINE=$(( $(now_ms) + METRICS_TIMEOUT_S * 1000 ))
 while :; do
   api GET "/api/pipelines/$PIPE/metrics" > "$RUN/srs-store-metrics.json"
