@@ -10,6 +10,8 @@
 #   PHASE_A=1 PROFILE_ALL=1 sh run.sh b_medium_w1 <image tag>   # store profiler records every cache-db operation
 #   PROBE_TARGET=1 adds store-probe.sh on the target too (results under nodes/target/probe/LABEL)
 #   PROBE_TARGET=1 sh run.sh a_medium_wa1 <image tag>   # a label starting with a_ runs path A with the same probes
+#   PROBE_MIN (default 14) is how many minutes the store / target probes run; the run kills them once it is done, so
+#   set it above the whole run (reset to target caught up) when the replay is long.
 # An image built by build-full.sh (its commit recorded in ~/s4/revs/IMAGE_TAG) runs with TAPSTATE_REVISION set to it.
 set -eu
 D=$(cd "$(dirname "$0")" && pwd)
@@ -30,10 +32,10 @@ case $L in a_*) AB="$L -" ;; *) AB="- $L" ;; esac
 RESULTS=$RES TAPSTATE_IMAGE=$IMG SIZE=medium sh rig/run-on-cluster.sh "$ENV" $AB > "$RES.out" 2>&1 &
 PID=$!
 until grep -q "$L started" "$RES/steps.log" 2>/dev/null; do kill -0 $PID 2>/dev/null || break; sleep 3; done
-{ echo "rm -rf ~/probe/$L"; ship store-probe.sh store-probe.sh; echo "setsid nohup sh ~/probe/store-probe.sh $L 14 > ~/probe/sp-$L.out 2>&1 < /dev/null &"; } | on store
+{ echo "rm -rf ~/probe/$L"; ship store-probe.sh store-probe.sh; echo "setsid nohup sh ~/probe/store-probe.sh $L ${PROBE_MIN:-14} > ~/probe/sp-$L.out 2>&1 < /dev/null &"; } | on store
 log "$L store probe launched"
 if [ "${PROBE_TARGET:-}" = 1 ]; then
-  { echo "rm -rf ~/probe/$L"; ship store-probe.sh store-probe.sh; echo "setsid nohup sh ~/probe/store-probe.sh $L 14 > ~/probe/sp-$L.out 2>&1 < /dev/null &"; } | on target
+  { echo "rm -rf ~/probe/$L"; ship store-probe.sh store-probe.sh; echo "setsid nohup sh ~/probe/store-probe.sh $L ${PROBE_MIN:-14} > ~/probe/sp-$L.out 2>&1 < /dev/null &"; } | on target
   log "$L target probe launched"
 fi
 if [ "${PHASE_A:-}" = 1 ]; then
