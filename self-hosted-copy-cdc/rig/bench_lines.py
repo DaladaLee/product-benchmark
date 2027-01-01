@@ -14,7 +14,9 @@ null when none of its lines fall in its window:
                     transactions
   readDurable       the last cumulative SRS_READ_DURABLE line at or after START_MS, same window: batches, the
                     readBatch calls of SrsRingReader.readDurable, and records, what they returned
-  duplicateAppends  the constructed batches between START_MS and END_MS: batches, appendMs and prewriteMs summed
+  duplicateAppends  the constructed batches between START_MS and END_MS: batches, appendMs and prewriteMs summed,
+                    and netMs, each batch's appendMs minus its prewriteMs (the append histogram's sample includes the
+                    prewrite): mean and p50, p95, p99 (nearest rank)
 Exits non-zero on a line it cannot read. Standard library only.
 """
 import json
@@ -68,9 +70,12 @@ def main():
                                   for k, v in load.items() if k.startswith("started.")}
     duplicate = None
     if duplicates:
+        net = sorted(float(d["appendMs"]) - float(d["prewriteMs"]) for d in duplicates)
         duplicate = {"batches": len(duplicates),
                      "appendMs": round(sum(float(d["appendMs"]) for d in duplicates), 3),
-                     "prewriteMs": round(sum(float(d["prewriteMs"]) for d in duplicates), 3)}
+                     "prewriteMs": round(sum(float(d["prewriteMs"]) for d in duplicates), 3),
+                     "netMs": {"mean": round(sum(net) / len(net), 3),
+                               **{f"p{round(q * 100)}": round(rank(net, q), 3) for q in (0.50, 0.95, 0.99)}}}
     print(json.dumps({"sequenceGap": gap, "loadCommands": load, "readDurable": last_durable,
                       "duplicateAppends": duplicate}))
 

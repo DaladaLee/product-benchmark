@@ -271,7 +271,7 @@ returned) and `SRS_DUPLICATE_APPEND` (one per constructed batch) lines to stdout
 `bench.json`, which `summary.json` repeats under `bench`: the gap samples inside the timer (p50, p95, max, share above
 1024), the timed JVM's last command totals (from its start to the copy, after the replay) with their average per
 transaction, its last durable read totals (`readDurable.batches`, `readDurable.records`, same window), and the
-constructed batches inside the timer (count, summed `appendMs` and `prewriteMs`); each part is `null` when none of its
+constructed batches inside the timer (count, summed `appendMs` and `prewriteMs`, and each batch's append minus its prewrite as `netMs` mean and p50/p95/p99); each part is `null` when none of its
 lines fall in its window.
 
 Every run directory also gets `env.json`, written by `run-on-cluster.sh` before the first reset: `imageTarball`
