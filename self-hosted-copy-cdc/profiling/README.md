@@ -211,6 +211,18 @@ python3 -I profiling/s4-2026-12-26/commit_join.py <env>---b_medium_w1
 python3 -I profiling/s4-2026-12-27/final_table.py --order fb,fc <env>---a_medium_fd1 <env>---b_medium_fb1 <env>---b_medium_fc1
 ```
 
+## #2156 campaign (`c2156-2027-01-01/`)
+
+The checks and result tables of the campaign on tapstate/tapstate#2156, as they ran on the Bench Host. Each script's
+header lists its inputs and checks; `tests/test_c2156_*.py` hold their tests.
+
+| Script | Input | Prints |
+| --- | --- | --- |
+| `c2156_record.py GROUP SPEC ROUND RESULTS LABEL CAMPAIGN_DIR HARNESS ENV` | one run's directory, the group's image and the netem readings | one JSON record of the run, or exits 1 when the run does not belong to its group (image, patches, store metrics, counting-patch lines, GC pauses) |
+| `c2156_table.py --rig RIG_DIR [--results ROOT] RECORD...` | the records, each run's `srs-timeline.jsonl` and samples | Markdown tables: per group medians (min–max), load commands per reload transaction, one row per run |
+| `c2156_probe_lines.py SUMMARY SRS_LINES` | a V4 profiling run's `summary.json` and its server's `SRS_` lines | the probe lines' totals for the timed JVM, or exits 1 when a probe metric cannot be read |
+| `c2156_profile_files.py RUNTIME_DIR STORE_DIR` | a profiling run's pulled runtime profiles and store profiler export | the thread dump and profiled operation counts, or exits 1 naming the missing profile |
+
 ## 12-28 profile of the final stack (`s4-2026-12-28/`)
 
 The analyses of the profiled run p1 (the final stack with a 1 s heartbeat and source batch 8192), as they ran; they
