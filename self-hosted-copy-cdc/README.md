@@ -266,13 +266,16 @@ bytes at the observation), and under `total` the counts summed over the rings. `
 A server built with the benchmark-only counter and duplicate patches also prints `SRS_SEQUENCE_GAP` (once a second per
 ring: `tail`, `next`, `gap`), `SRS_LOAD_COMMANDS` and `SRS_READ_DURABLE` (every 5 s while they change, the JVM's
 cumulative read back commands by name, and the `readBatch` calls of `SrsRingReader.readDurable` with the records they
-returned) and `SRS_DUPLICATE_APPEND` (one per constructed batch) lines to stdout. `run-copy.sh` keeps them, from
-`docker logs`, as `bench-lines.txt`, also when the run fails, and [`rig/bench_lines.py`](rig/bench_lines.py) writes
-`bench.json`, which `summary.json` repeats under `bench`: the gap samples inside the timer (p50, p95, max, share above
-1024), the timed JVM's last command totals (from its start to the copy, after the replay) with their average per
-transaction, its last durable read totals (`readDurable.batches`, `readDurable.records`, same window), and the
-constructed batches inside the timer (count, summed `appendMs` and `prewriteMs`, and each batch's append minus its prewrite as `netMs` mean and p50/p95/p99); each part is `null` when none of its
-lines fall in its window.
+returned), `SRS_DUPLICATE_APPEND` (one per constructed batch) and `SRS_FORCED_OVERWRITE` (one per attempt of the
+forced-overwrite patch: the run's `start`, the ring `head` after the wait, `overwritten`, `waitedMs`) lines to stdout.
+`run-copy.sh` keeps them, from `docker logs`, as `bench-lines.txt`, also when the run fails, and
+[`rig/bench_lines.py`](rig/bench_lines.py) writes `bench.json`, which `summary.json` repeats under `bench`: the gap
+samples inside the timer (p50, p95, max, share above 1024), the timed JVM's last command totals (from its start to the
+copy, after the replay) with their average per transaction, its last durable read totals (`readDurable.batches`,
+`readDurable.records`, same window), the constructed batches inside the timer (count, summed `appendMs` and
+`prewriteMs`, and each batch's append minus its prewrite as `netMs` mean and p50/p95/p99) and the forced-overwrite
+attempts inside the timer (`forcedOverwrite`: `attempts`, `overwrites` with `overwritten` > 0, and the summed
+`overwritten` records); each part is `null` when none of its lines fall in its window.
 
 Every run directory also gets `env.json`, written by `run-on-cluster.sh` before the first reset: `imageTarball`
 (`file` and `sha256` of the `TAPSTATE_TARBALL` in `ARTIFACTS`, `sha256` `null` when the file is absent) and, under
