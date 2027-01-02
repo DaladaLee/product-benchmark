@@ -213,8 +213,8 @@ python3 -I profiling/s4-2026-12-27/final_table.py --order fb,fc <env>---a_medium
 
 ## #2156 campaign (`c2156-2027-01-01/`)
 
-The checks and result tables of the campaign on tapstate/tapstate#2156, as they ran on the Bench Host. Each script's
-header lists its inputs and checks; `tests/test_c2156_*.py` hold their tests.
+The checks, result tables and profile analyses of the campaign on tapstate/tapstate#2156, as they ran on the Bench
+Host. Each script's header lists its inputs and checks; `tests/test_c2156_*.py` hold their tests.
 
 | Script | Input | Prints |
 | --- | --- | --- |
@@ -222,6 +222,15 @@ header lists its inputs and checks; `tests/test_c2156_*.py` hold their tests.
 | `c2156_table.py --rig RIG_DIR [--results ROOT] RECORD...` | the records, each run's `srs-timeline.jsonl` and samples | Markdown tables: per group medians (min–max), load commands per reload transaction, one row per run |
 | `c2156_probe_lines.py SUMMARY SRS_LINES` | a V4 profiling run's `summary.json` and its server's `SRS_` lines | the probe lines' totals for the timed JVM, or exits 1 when a probe metric cannot be read |
 | `c2156_profile_files.py RUNTIME_DIR STORE_DIR` | a profiling run's pulled runtime profiles and store profiler export | the thread dump and profiled operation counts, or exits 1 naming the missing profile |
+| `wall_stage_samples.py DIR` | `wall-runnable.collapsed`, `wall-sleeping.collapsed` | per Copy stage S1–S8: threads, runnable and sleeping samples, top stack signatures; unlike `../wall_stages.py` no `summary.json`, no busy share, the consumer checkpoint counted in S5 |
+| `futwait.py DIR` | `wall-runnable.collapsed`, `wall-sleeping.collapsed` | for S3 and S5: share of samples per wait (Hazelcast future, MongoDB socket read, runnable, sleeping) and the two deepest `io.tapstate` frames |
+| `s4ops.py DIR SECONDS APPENDS` | the same two files; profile seconds and SRS appends in them | the busiest partition thread (S4): ms per append and share by idle, CPU or wait kind, MongoDB driver operation and deepest `io.tapstate` frame |
+| `s4split.py DIR TID SECONDS APPENDS` | the same two files; the S4 thread id from `s4ops.py` | that thread's ms per append by ring-store entry (`storeAll`, `load`, idle, other) and socket, CPU or other wait, then by driver operation and deepest frame |
+| `dumps.py DIR` | `dump*.txt` (`jcmd Thread.print`) | for S3, S5 and each S4 partition thread: how many dumps show each state, wait and top `io.tapstate` frames |
+| `mcmd.py MPROF_JSONL` | a level-2 mongod profile export: a window line, then one JSON line per `system.profile` entry | operations and summed millis; per command and per collection x command: count, mean, p99, max millis |
+| `mprof.py MPROF_JSONL` | the same export | transactions by kind (append, load: a reload, other): count per append and profiled commands per transaction; update statements and commands outside transactions per append |
+| `loadbins.py BENCH_LINES [BIN_S]` or `loadbins.py BENCH_LINES FROM_MS TO_MS` | a run's `bench-lines.txt` | per 300 s (or `BIN_S`) bin from the first ring tail move: appends, reloads, reloads per append; with a window: its `SRS_LOAD_COMMANDS` and `SRS_READ_DURABLE` deltas and the sequence gap percentiles |
+| `c2156_ring_stays.py BENCH_LINES [SPLIT_S]` | a run's `bench-lines.txt` | appends while the reader is inside the ring (gap <= 1024) before and after `SPLIT_S` (default 130 s) and outside it, reloads per outside batch; batched reads (the gap drops by more than 1500 within a second), their landing gap percentiles, and for each landing inside the ring how long the reader stays there |
 
 ## 12-28 profile of the final stack (`s4-2026-12-28/`)
 
