@@ -243,6 +243,7 @@ harness commit in `~/s4/shc` (each header gives its usage):
 | `c2156-netem.sh up\|set\|verify\|down DELAY_MS` | the runtime -> store netem delay |
 | `c2156-round.sh PHASE ROUND [GROUP...]` | one round: a run per group, then its record (`c2156_record.py`); `extra-groups.tsv` adds the forced-overwrite groups |
 | `c2156-profile.sh GROUP` | a profiling run: `p-rt.sh` on the runtime, `p-mprof.sh` on the store, then the probe and profile checks |
+| `c2156-diag.sh` | the na-stall diagnostic: one run of the NA image with thread dumps (`p-diag-rt.sh`) from the timer start to the first target update; writes no record |
 
 ## 12-28 profile of the final stack (`s4-2026-12-28/`)
 
