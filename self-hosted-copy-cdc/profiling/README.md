@@ -232,6 +232,18 @@ Host. Each script's header lists its inputs and checks; `tests/test_c2156_*.py` 
 | `loadbins.py BENCH_LINES [BIN_S]` or `loadbins.py BENCH_LINES FROM_MS TO_MS` | a run's `bench-lines.txt` | per 300 s (or `BIN_S`) bin from the first ring tail move: appends, reloads, reloads per append; with a window: its `SRS_LOAD_COMMANDS` and `SRS_READ_DURABLE` deltas and the sequence gap percentiles |
 | `c2156_ring_stays.py BENCH_LINES [SPLIT_S]` | a run's `bench-lines.txt` | appends while the reader is inside the ring (gap <= 1024) before and after `SPLIT_S` (default 130 s) and outside it, reloads per outside batch; batched reads (the gap drops by more than 1500 within a second), their landing gap percentiles, and for each landing inside the ring how long the reader stays there |
 
+The runs themselves come from the shell scripts next to them, deployed on the Bench Host as `~/s4/c2156/` with the
+harness commit in `~/s4/shc` (each header gives its usage):
+
+| Script | Does |
+| --- | --- |
+| `c2156-lib.sh` | sourced by the others: the groups, their images and conditions, the record spec |
+| `c2156-setup.sh HARNESS` | puts one harness commit into `~/s4/shc` and builds its jar on the runtime node |
+| `c2156-images.sh GROUP=BRANCH...` | builds each group's image on the runtime node from the fork branch and checks what it contains |
+| `c2156-netem.sh up\|set\|verify\|down DELAY_MS` | the runtime -> store netem delay |
+| `c2156-round.sh PHASE ROUND [GROUP...]` | one round: a run per group, then its record (`c2156_record.py`); `extra-groups.tsv` adds the forced-overwrite groups |
+| `c2156-profile.sh GROUP` | a profiling run: `p-rt.sh` on the runtime, `p-mprof.sh` on the store, then the probe and profile checks |
+
 ## 12-28 profile of the final stack (`s4-2026-12-28/`)
 
 The analyses of the profiled run p1 (the final stack with a 1 s heartbeat and source batch 8192), as they ran; they
