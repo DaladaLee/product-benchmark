@@ -15,6 +15,7 @@
 # CPU, thread dumps and level-2 store profile were pulled (c2156_profile_files.py). Exits 1 when either check fails.
 # HARNESS as for c2156-round.sh.
 #   HARNESS=<commit> setsid nohup sh ~/s4/c2156/c2156-profile.sh A1 > ~/s4/c2156/prof-a1.out 2>&1 < /dev/null &
+#   P4n's rerun with a window inside its replay: SUFFIX=2 PROF_DELAY_S=5 PROF_DUR_S=80 MPROF_AFTER_S=20 HARNESS=<commit> sh ~/s4/c2156/c2156-profile.sh P4n
 set -eu
 D=~/s4/shc/profiling/s4-2026-12-27
 . "$D/lib.sh"
@@ -25,19 +26,23 @@ G=${1:?usage: c2156-profile.sh GROUP}
 SPEC=$(group_spec "$G"); set -- $SPEC; BUILD=$1 COND=$2 PROBE=$5
 [ "$BUILD" != V4 ] || [ "$PROBE" = 1 ] || { echo "V4 is profiled as P4 or P4n (the v4-prof images)" >&2; exit 2; }
 DELAY=$(delay_of "$COND")
-IMG=$(image_of "$G") L=b_medium_$(echo "$G" | tr A-Z a-z)p
+# The plan's window (wall profile 60-360 s after the replay's timeline appears, store level-2 profile for 30 s from
+# 135 s after the wall profile attached) outlasts a normal-condition replay of about 95 s, so a normal group's rerun
+# sets a shorter window; SUFFIX gives that rerun its own label, since run-copy.sh refuses a label already used.
+PROF_DELAY_S=${PROF_DELAY_S:-60} PROF_DUR_S=${PROF_DUR_S:-300} MPROF_AFTER_S=${MPROF_AFTER_S:-135} MPROF_S=${MPROF_S:-30}
+IMG=$(image_of "$G") L=b_medium_$(echo "$G" | tr A-Z a-z)p${SUFFIX:-}
 ship() { echo "mkdir -p ~/o1rprof; cat > ~/o1rprof/$1 <<'SHIPEOF'"; cat ~/s4/c2156/"$1"; echo SHIPEOF; }
 sh ~/s4/c2156/c2156-netem.sh verify "$DELAY" > "$C2156/$L.netem-before.json" 2>/dev/null \
   || sh ~/s4/c2156/c2156-netem.sh set "$DELAY" > "$C2156/$L.netem-before.json" \
   || { log "c2156 FAIL netem +$DELAY ms not in place before $L"; exit 1; }
-{ ship p-rt.sh; echo "rm -rf ~/o1rprof/$L; setsid nohup sh ~/o1rprof/p-rt.sh $L 60 300 > ~/o1rprof/rt-$L.out 2>&1 < /dev/null &"; } | on runtime
+{ ship p-rt.sh; echo "rm -rf ~/o1rprof/$L; setsid nohup sh ~/o1rprof/p-rt.sh $L $PROF_DELAY_S $PROF_DUR_S > ~/o1rprof/rt-$L.out 2>&1 < /dev/null &"; } | on runtime
 { ship p-mprof.sh; echo "rm -rf ~/o1rprof/$L"; } | on store
 log "c2156 $L profile armed (image $IMG)"
 ( i=0  # gives up after 90 min, e.g. when the run failed before the replay
   until [ "$(echo "grep -c ^attached ~/o1rprof/$L/times.txt 2>/dev/null || true" | on runtime)" = 1 ]; do
     i=$((i + 1)); [ "$i" -le 1080 ] || { log "c2156 FAIL $L wall profile never attached"; exit 1; }; sleep 5; done
-  sleep 135
-  echo "sh ~/o1rprof/p-mprof.sh $L 30 > ~/o1rprof/mprof-$L.out 2>&1" | on store
+  sleep "$MPROF_AFTER_S"
+  echo "sh ~/o1rprof/p-mprof.sh $L $MPROF_S > ~/o1rprof/mprof-$L.out 2>&1" | on store
   log "c2156 $L store level-2 profile done" ) &
 MP=$!
 unset TAPSTATE_JAVA_OPTS
