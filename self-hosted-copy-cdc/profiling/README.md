@@ -231,6 +231,7 @@ Host. Each script's header lists its inputs and checks; `tests/test_c2156_*.py` 
 | `mprof.py MPROF_JSONL` | the same export | transactions by kind (append, load: a reload, other): count per append and profiled commands per transaction; update statements and commands outside transactions per append |
 | `loadbins.py BENCH_LINES [BIN_S]` or `loadbins.py BENCH_LINES FROM_MS TO_MS` | a run's `bench-lines.txt` | per 300 s (or `BIN_S`) bin from the first ring tail move: appends, reloads, reloads per append; with a window: its `SRS_LOAD_COMMANDS` and `SRS_READ_DURABLE` deltas and the sequence gap percentiles |
 | `c2156_ring_stays.py BENCH_LINES [SPLIT_S]` | a run's `bench-lines.txt` | appends while the reader is inside the ring (gap <= 1024) before and after `SPLIT_S` (default 130 s) and outside it, reloads per outside batch; batched reads (the gap drops by more than 1500 within a second), their landing gap percentiles, and for each landing inside the ring how long the reader stays there |
+| `c2156_submit_times.py SERVER_LOG_GZ` | a run's `server.log.gz` | the timed JVM's Jet job submits (after its last "Tapstate application is ready" line): per job its name, submit and execution times and its submit relative to the first job's, or exits 1 when no job was submitted |
 
 The runs themselves come from the shell scripts next to them, deployed on the Bench Host as `~/s4/c2156/` with the
 harness commit in `~/s4/shc` (each header gives its usage):
