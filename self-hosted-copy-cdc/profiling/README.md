@@ -246,6 +246,9 @@ harness commit in `~/s4/shc` (each header gives its usage):
 | `c2156-profile.sh GROUP` | a profiling run: `p-rt.sh` on the runtime, `p-mprof.sh` on the store, then the probe and profile checks |
 | `c2156-diag.sh` | the na-stall diagnostic: one run of the NA image with thread dumps (`p-diag-rt.sh`) from the timer start to the first target update; writes no record |
 
+`l2-chain.sh`, `p4n-slot.sh` and `l2-tail.sh` are the sequence the second lease ran; `l3-na.sh` and `l3-na3.sh` the
+third lease's two na diagnostics (the pipeline-diagnostics logger at DEBUG, then a control with the default options).
+
 ## 12-28 profile of the final stack (`s4-2026-12-28/`)
 
 The analyses of the profiled run p1 (the final stack with a 1 s heartbeat and source batch 8192), as they ran; they
